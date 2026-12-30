@@ -4,7 +4,8 @@ from pathlib import Path
 
 def find_project_root():
     """
-    Locates the project root, i.e. the directory containing config/config.yaml.
+    Locates the project root, i.e. the directory containing config/config.yaml and
+    src/Diffusion. Checking for both avoids picking up another project's config.
 
     Uses the DIFFUSION_ROOT environment variable if set. Otherwise searches upwards
     from the current directory, then from this file (editable installs).
@@ -15,11 +16,12 @@ def find_project_root():
 
     for start in (Path.cwd(), Path(__file__).resolve().parent):
         for candidate in (start, *start.parents):
-            if (candidate / "config" / "config.yaml").is_file():
+            has_config = (candidate / "config" / "config.yaml").is_file()
+            if has_config and (candidate / "src" / "Diffusion").is_dir():
                 return candidate
 
     raise FileNotFoundError(
-        "Could not find config/config.yaml. Run from inside the project or set DIFFUSION_ROOT."
+        "Could not find the Diffusion project. Run from inside the project or set DIFFUSION_ROOT."
     )
 
 

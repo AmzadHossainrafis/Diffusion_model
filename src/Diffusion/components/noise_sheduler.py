@@ -103,7 +103,7 @@ class Diffusion:
         # logger.info('creating new timestep ')
         return torch.randint(low=1, high=self.noise_steps, size=(n,))
 
-    def sample(self, model, n, sampler="ddim", sample_steps=100):
+    def sample(self, model, n, sampler="ddim", sample_steps=None):
         """
         Generates n new images by reversing the diffusion process using the provided model.
 
@@ -111,7 +111,7 @@ class Diffusion:
             model (torch.nn.Module): The model to use for generating images.
             n (int): The number of images to generate.
             sampler (str): 'ddim' (fast) or 'ddpm' (one model call per noise step).
-            sample_steps (int): The number of DDIM steps. Ignored by 'ddpm'.
+            sample_steps (int): The number of DDIM steps, 100 by default. Ignored by 'ddpm'.
 
         Returns:
             torch.Tensor: A tensor of generated images.

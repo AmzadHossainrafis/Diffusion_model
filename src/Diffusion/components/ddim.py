@@ -3,7 +3,7 @@ from tqdm import tqdm
 
 
 @torch.no_grad()
-def ddim_sample(model, x, alpha_hat, sample_steps=100, eta=1.0):
+def ddim_sample(model, x, alpha_hat, sample_steps=None, eta=1.0):
     """
     DDIM sampling (https://arxiv.org/abs/2010.02502).
 
@@ -17,13 +17,16 @@ def ddim_sample(model, x, alpha_hat, sample_steps=100, eta=1.0):
         model (torch.nn.Module): The noise prediction model.
         x (torch.Tensor): The starting noise, of shape (N, C, H, W).
         alpha_hat (torch.Tensor): The cumulative product of alpha used in training.
-        sample_steps (int): The number of model calls. Fewer is faster but less accurate.
+        sample_steps (int, optional): The number of model calls. Fewer is faster but less
+            accurate. Defaults to 100, or fewer if the noise schedule is shorter.
         eta (float): The amount of fresh noise per step, from 0 (deterministic) to 1.
 
     Returns:
         torch.Tensor: The generated images, in the normalised range used for training.
     """
     last_step = len(alpha_hat) - 1
+    if sample_steps is None:
+        sample_steps = min(100, last_step)
     if not 1 <= sample_steps <= last_step:
         raise ValueError(
             f"sample_steps must be between 1 and {last_step}, got {sample_steps}"

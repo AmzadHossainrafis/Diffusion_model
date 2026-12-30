@@ -1,0 +1,100 @@
+body {
+    background: #fde5f6;
+}
+
+main {
+    max-width: 960px;
+    padding-top: 2rem;
+    padding-bottom: 3rem;
+}
+
+section {
+    background: #fff;
+    border-radius: 8px;
+    margin-top: 1.5rem;
+    padding: 1.5rem;
+}
+
+h1 {
+    font-size: 2rem;
+}
+
+h2 {
+    font-size: 1.4rem;
+    margin-bottom: 1rem;
+}
+
+h3 {
+    font-size: 1.15rem;
+}
+
+.good {
+    color: #1b6e3c;
+}
+
+.bad {
+    color: #b3261e;
+}
+
+.busy {
+    margin-left: 0.75rem;
+}
+
+.message {
+    margin: 1rem 0 0;
+}
+
+.result {
+    border-top: 1px solid #dee2e6;
+    margin-top: 1.5rem;
+    padding-top: 1.25rem;
+}
+
+.hint {
+    color: #5f6368;
+    font-size: 0.9rem;
+    margin: 1rem 0 0;
+}
+
+.quality {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.25rem;
+    list-style: none;
+    margin: 0 0 1rem;
+    padding: 0;
+}
+
+td .quality {
+    font-size: 0.85rem;
+    margin: 0.25rem 0 0;
+}
+
+.images {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+/* The images are only 64 pixels wide, so enlarge them without blurring. */
+.images img {
+    border-radius: 4px;
+    image-rendering: pixelated;
+    width: 160px;
+}
+
+td.images {
+    display: table-cell;
+    white-space: nowrap;
+}
+
+.small-images img {
+    margin-right: 0.25rem;
+    width: 80px;
+}
+
+.examples img {
+    display: block;
+    margin-bottom: 0.5rem;
+    max-width: 100%;
+}

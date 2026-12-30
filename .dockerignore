@@ -1,0 +1,6 @@
+.git
+build
+dataset
+fig
+logs
+artifacts/model_ckpt/*_state.pt

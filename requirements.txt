@@ -1,11 +1,11 @@
-pillow 
-flask 
-gvicorn
-jinja2 
+torch >= 2.4
+torchvision
+pillow
+flask
+gunicorn
+jinja2
 PyYAML
-python-multipart 
-matplotlib 
-evidently == 0.2.8
-PyYAML
+python-multipart
+matplotlib
 tqdm
 -e .

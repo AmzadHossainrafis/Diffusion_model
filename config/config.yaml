@@ -4,6 +4,7 @@ Train_config:
   batch_size: 64 # lower this if the GPU runs out of memory
   train_steps : 200000 # number of batches, whatever the dataset size
   save_every : 2000 # steps between checkpoints
+  resume : True # continue the last run with the same train_name; False starts again
   lr : 0.0002
   warmup_steps : 5000
   amp : True # mixed precision (GPU only)

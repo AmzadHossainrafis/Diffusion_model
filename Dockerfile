@@ -1,17 +1,14 @@
 FROM python:3.10.13
 
-# Set the working directory
 WORKDIR /diffusion
 
-RUN apt-get update && apt-get install -y libgl1-mesa-glx
-
-# Copy the requirements file
-COPY requirements.txt .
-RUN pip install -r requirements_dev.txt
-
-RUN pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
-RUN pip install gunicorn
+# CPU-only PyTorch, installed first so that requirements.txt doesn't pull the GPU version
+RUN pip install --upgrade pip && pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 
 COPY . .
+RUN pip install -r requirements.txt
 
-CMD [ "python", "app.py" ]
+EXPOSE 5000
+
+# Generating images on a CPU can take minutes, hence the long timeout
+CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--threads", "4", "--timeout", "900", "app:app"]

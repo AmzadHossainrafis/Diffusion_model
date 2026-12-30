@@ -1,91 +1,196 @@
-# Diffusion model implimentation 
-paper link : [Denoising Diffusion Probabilistic Models](https://arxiv.org/abs/2006.11239)
+![Diffusion Model: a dandelion emerging from noise in six steps](static/banner.png)
 
-## Description
+# Diffusion Model
 
-Diffusion models are a class of generative models that excel in image generation by transforming random noise into detailed images through a process inspired by physical diffusion. This involves a forward process where images are gradually noised, and a reverse process where a neural network learns to denoise, effectively generating images from noise.
+A PyTorch implementation of [Denoising Diffusion Probabilistic Models](https://arxiv.org/abs/2006.11239) (DDPM) that generates 64×64 images of faces, anime characters, flowers and butterflies. It includes training code, pre-trained weights and a web app for generating images and checking models.
 
-Key points about diffusion models include:
+The banner is real output: the flower model turning random noise (t=999) into a dandelion (t=0).
 
-- **High-Quality Images:** They produce high-resolution, realistic images.
-- **Versatile Applications:** Useful for tasks like image synthesis, super-resolution, inpainting, and conditional generation.
-- **Stable Training:** More stable and less prone to issues like mode collapse compared to other generative models, such as GANs.
-- **Computational Intensity:** The iterative denoising process requires significant computational resources.
+[Results](#results) · [Quick start](#quick-start) · [Web app](#web-app) · [Train on your own images](#train-on-your-own-images) · [How it works](#how-it-works) · [Papers](#papers)
 
-Despite their computational demands, diffusion models' ability to generate diverse and high-quality images makes them a powerful tool in the field of image generation.
+## Features
 
-## Table of Contents
+- **Fast sampling.** DDIM generates an image in 100 model calls instead of 999. The original DDPM sampler is still available.
+- **Memory-efficient training.** Attention uses PyTorch's optimized implementation, so training needs about a fifth of the memory per image.
+- **Modern training loop.** Mixed precision, `torch.compile`, learning rate warmup, averaged (EMA) weights, dropout and exact resume.
+- **Web app.** Generate images, compare settings, and check that each model works.
+- **Runs without a GPU.** The web app falls back to the CPU, and a Dockerfile is included.
 
-- [Installation](#installation)
-- [Usage](#usage)
-- [Contributing](#contributing)
-- [License](#license)
+## Results
 
-## Installation
+| Model | Generated images |
+|---|---|
+| Anime faces | ![Generated anime faces](static/result_1.jpeg) |
+| Human faces | ![Generated human faces](static/result_6.jpg) |
+| Flowers | ![Generated flowers](static/result_10.jpg) |
 
-1. create conda enviroment
- 
+## Quick start
+
+You need Python 3.10 or newer.
+
+1. **Get the code and create an environment.**
+
+   ```bash
+   git clone https://github.com/AmzadHossainrafis/Diffusion_model.git
+   cd Diffusion_model
+   conda create --name diffusion python=3.10 -y
+   conda activate diffusion
+   ```
+
+2. **Install the requirements.** For GPU training, first install the PyTorch build for your CUDA version from [pytorch.org](https://pytorch.org/get-started/locally/) (2.4 or newer).
+
+   ```bash
+   pip install -r requirements.txt
+   ```
+
+3. **Download the pre-trained weights** from [Google Drive](https://drive.google.com/drive/folders/11Ej5R4HSvo1naScvmAoTaf80FgpEl36d?usp=sharing) and put the `.pt` files in `artifacts/model_ckpt/`.
+
+4. **Start the web app** and open http://127.0.0.1:5000.
+
+   ```bash
+   python app.py
+   ```
+
+### Docker
+
+Add the weights first, because they are copied into the image. This version runs on the CPU.
+
 ```bash
- $ conda create --name myenv python=3.9 -y 
-```
-2. clone the project 
-```bash
- $ git clone [link]
-
-```
-
-
-3. install requirements 
-please install pytorch from 
-```bash
-#activate the conda env 
-$ conda activate [env_name]
-# cd into root of the project 
-$ cd [root of the projcet ]
-#then run 
-$ pip install . 
-# install the requirements 
-$ pip install -r requirments.txt 
-
-```
-## How to train on your own data 
-
-just changer the dataset dir path in the config.yaml file 
-
-
-```bash
- $ python train_pipeline.py
-
-```
-
-
-
-## Results 
-
-
-![alt text](static/result_2.jpeg)
-![alt text](static/result_1.jpeg)
-![alt text](static/result_8.jpg)
-![alt text](static/result_6.jpg)
-![alt text](static/result_10.jpg)
-
-
-## pre train wights (unconditional)
-https://drive.google.com/drive/folders/11Ej5R4HSvo1naScvmAoTaf80FgpEl36d?usp=sharing
-download pre-train model weight from this like and replace  model_ckpt = "{weight_dir}"
-```bash
- $ python prediction_pipline.py
-
+docker build -t diffusion-model .
+docker run -p 5000:5000 diffusion-model
 ```
 
-## Usage
+## Web app
 
-Instructions on how to use the project can be found here.
+<img src="static/web_app.png" alt="The web app, showing three generated faces and the model check table" width="700">
+
+- **Generate images:** choose the image type, number of images, steps and seed. The same seed and settings give the same images again.
+- **Check your models:** loads each model and generates two test images. Every checkpoint in `artifacts/model_ckpt/` is listed, including ones you train yourself.
+
+Three readings flag broken output:
+
+| Reading | What it finds | Limit |
+|---|---|---|
+| Noise | Grainy images | Above 8 |
+| Contrast | Blank or nearly blank images | Below 10 |
+| Variety | Near-identical images | Below 10 |
+
+They can't tell whether a face or flower looks right, so judge that by eye. To compare two models properly, use [FID](https://arxiv.org/abs/1706.08500) on thousands of images.
+
+## Generate images from Python
+
+Run this from inside the project folder:
+
+```python
+import torch
+from Diffusion.components.models import UNet
+from Diffusion.pipeline.prediction_pipline import PredictionPipeline
+from Diffusion.utils.utils import save_images
+
+device = "cuda" if torch.cuda.is_available() else "cpu"
+model = UNet(device=device).to(device)
+model.load_state_dict(torch.load("artifacts/model_ckpt/flower.pt", map_location=device))
+
+pipeline = PredictionPipeline(device=device)
+images = pipeline.result(model, 4)                       # DDIM, 100 steps
+# images = pipeline.result(model, 4, sample_steps=50)    # faster, less varied
+# images = pipeline.result(model, 4, sampler="ddpm")     # original method, 999 steps
+save_images(images, "flowers.png")
+```
+
+## Train on your own images
+
+1. **Add your images** in a subfolder of `dataset/images/`. The subfolder is required, but its name doesn't matter.
+
+   ```
+   dataset/images/flowers/0001.jpg
+   dataset/images/flowers/0002.jpg
+   ```
+
+2. **Edit [config/config.yaml](config/config.yaml).** Give each new model its own `train_name`.
+
+   | Setting | Default | Notes |
+   |---|---|---|
+   | `train_name` | `diffusion unconditional` | Used in the checkpoint file names |
+   | `batch_size` | 64 | Lower it if the GPU runs out of memory |
+   | `train_steps` | 200000 | Number of batches, whatever the dataset size |
+   | `dropout` | 0.1 | About 0.05 for large datasets, 0.25 for small ones |
+   | `flip` | 0.5 | Set to 0 if your images contain text |
+   | `compile` | True | The first step is slow. Turn it off if it doesn't speed up your GPU |
+   | `resume` | True | Continues the last run with the same `train_name` |
+
+3. **Start training.** This needs an NVIDIA GPU.
+
+   ```bash
+   python src/Diffusion/pipeline/train_pipeline.py
+   ```
+
+The model is saved to `artifacts/model_ckpt/` every 2,000 steps and appears in the web app. Run the same command again to continue after an interruption.
+
+With fewer than about 5,000 images, a diffusion model can start [copying its training images](https://arxiv.org/abs/2310.02664), so compare your results with the originals.
+
+## Performance
+
+The current code compared with the first version of this project, using the same weights:
+
+| | First version | Now |
+|---|---|---|
+| Model calls per image | 999 | 100 |
+| Time per image | about 828 s | about 73 s |
+| Training memory per image | 361 MB | 77 MB |
+
+Measured on a CPU with 4 threads. Times per image are calculated from the time of one model call. A GPU is much faster.
+
+## How it works
+
+1. **Adding noise.** During training, each image is mixed with random noise at a random timestep from 1 to 999. The higher the timestep, the less of the image is left.
+2. **Learning to remove it.** A U-Net with 23 million parameters sees the noisy image and the timestep, and learns to predict the noise that was added.
+3. **Generating.** Starting from pure noise, the model removes a little of the predicted noise at each step until an image remains.
+
+| File | Purpose |
+|---|---|
+| [models.py](src/Diffusion/components/models.py), [custom.py](src/Diffusion/components/custom.py) | U-Net, attention blocks and weight averaging |
+| [noise_sheduler.py](src/Diffusion/components/noise_sheduler.py) | Noise schedule and DDPM sampling |
+| [ddim.py](src/Diffusion/components/ddim.py) | DDIM sampling |
+| [trainer.py](src/Diffusion/components/trainer.py) | Training loop, checkpoints and resume |
+| [quality.py](src/Diffusion/utils/quality.py) | Noise, contrast and variety readings |
+| [app.py](app.py) | Web app |
+
+## Papers
+
+### Used in this project
+
+| Paper | What it is used for |
+|---|---|
+| [Denoising Diffusion Probabilistic Models](https://arxiv.org/abs/2006.11239), Ho et al., 2020 | Training objective, linear noise schedule, original sampler, learning rate and EMA decay |
+| [Denoising Diffusion Implicit Models](https://arxiv.org/abs/2010.02502), Song et al., 2020 | Fast sampling |
+| [U-Net](https://arxiv.org/abs/1505.04597), Ronneberger et al., 2015 | Network structure |
+| [Attention Is All You Need](https://arxiv.org/abs/1706.03762), Vaswani et al., 2017 | Self-attention and timestep encoding |
+| [Group Normalization](https://arxiv.org/abs/1803.08494), Wu and He, 2018 | Normalization layers |
+| [Gaussian Error Linear Units](https://arxiv.org/abs/1606.08415), Hendrycks and Gimpel, 2016 | Activation function |
+| [Decoupled Weight Decay Regularization](https://arxiv.org/abs/1711.05101), Loshchilov and Hutter, 2017 | AdamW optimizer |
+| [Mixed Precision Training](https://arxiv.org/abs/1710.03740), Micikevicius et al., 2017 | Faster training with less memory |
+| [Elucidating the Design Space of Diffusion-Based Generative Models](https://arxiv.org/abs/2206.00364), Karras et al., 2022 | Dropout values and gradual EMA start |
+| [Efficient Diffusion Training via Min-SNR Weighting Strategy](https://arxiv.org/abs/2303.09556), Hang et al., 2023 | Length of the learning rate warmup |
+| [Fast Noise Variance Estimation](https://doi.org/10.1006/cviu.1996.0060), Immerkær, 1996 | Noise reading in the web app |
+
+### Ideas to try next
+
+| Paper | Idea |
+|---|---|
+| [Improved Denoising Diffusion Probabilistic Models](https://arxiv.org/abs/2102.09672), Nichol and Dhariwal, 2021 | Cosine noise schedule |
+| [Efficient Diffusion Training via Min-SNR Weighting Strategy](https://arxiv.org/abs/2303.09556), Hang et al., 2023 | Loss weighting for faster early progress |
+| [Flow Matching for Generative Modeling](https://arxiv.org/abs/2210.02747), Lipman et al., 2022 | A different training target that needs fewer sampling steps |
+| [Patch Diffusion](https://arxiv.org/abs/2304.12526), Wang et al., 2023 | Faster training on small datasets |
+
+## Acknowledgements
+
+The original U-Net and training code closely follow [dome272/Diffusion-Models-pytorch](https://github.com/dome272/Diffusion-Models-pytorch) (Apache 2.0).
 
 ## Contributing
 
-Guidelines on how to contribute to the project can be found here.
+Bug reports and improvements are welcome. Open an issue or a pull request.
 
 ## License
 
-Information about the project's license can be found here.
+[Apache License 2.0](LICENSE)

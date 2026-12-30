@@ -31,12 +31,12 @@ class PredictionPipeline:
     def prepare_noise_schedule(self):
         return torch.linspace(self.beta_start, self.beta_end, self.noise_steps)
 
-    def result(self, model, n, sampler="ddim", sample_steps=100):
+    def result(self, model, n, sampler="ddim", sample_steps=None):
         """
         Generates n images.
 
         sampler: "ddim" (fast) or "ddpm" (one model call per noise step).
-        sample_steps: number of DDIM steps. Ignored by "ddpm".
+        sample_steps: number of DDIM steps, 100 by default. Ignored by "ddpm".
         """
         if sampler not in ("ddim", "ddpm"):
             raise ValueError(f"Unknown sampler: {sampler}")
