@@ -3,129 +3,135 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Diffusion for image generation</title>
-
-    <!-- Bootstrap CSS -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.4.1/dist/css/bootstrap.min.css" integrity="sha384-Vkoo8x4CGsO3+Hhxv8T/Q5PaXtkKtu6ug5TOeNV6gBiFeWPGFN9MuhOf23Q9Ifjh" crossorigin="anonymous">
+    <title>Diffusion Model</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&family=Pixelify+Sans:wght@600&display=swap">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
 
 {% macro quality_list(quality) %}
-<ul class="quality">
+<dl class="quality">
     {% for check in quality %}
-    <li class="{{ 'good' if check.ok else 'bad' }}">
-        {{ check.name }} <strong>{{ "%.1f"|format(check.value) }}</strong> <span>{{ check.note }}</span>
-    </li>
+    <div>
+        <dt>{{ check.name }}</dt>
+        <dd><strong>{{ "%.1f"|format(check.value) }}</strong> <span class="{{ 'good' if check.ok else 'bad' }}">{{ check.note }}</span></dd>
+    </div>
     {% endfor %}
-</ul>
+</dl>
 {% endmacro %}
 
-<main class="container">
-    <h1>Diffusion for image generation</h1>
+<header class="wrap">
+    <h1>Diffusion Model</h1>
+    <p>Running on the {{ device }}</p>
+</header>
 
-    <section id="generate">
-        <h2>Generate images</h2>
+<main class="wrap">
+    <section id="generate" class="workspace">
         <form action="{{ url_for('predict') }}#generate" method="post" data-busy="Generating">
-            <div class="form-row">
-                <div class="form-group col-sm-6 col-lg-4">
-                    <label for="model">Image type</label>
-                    <select id="model" name="model" class="form-control">
-                    {% for name, model in models.items() %}
-                        <option value="{{ name }}"{% if name == form.model %} selected{% endif %}>{{ model.label }}{% if model.modified is none %} (file missing){% endif %}</option>
-                    {% endfor %}
-                    </select>
-                </div>
-                <div class="form-group col-sm-6 col-lg-2">
-                    <label for="number">Images</label>
-                    <input type="number" id="number" name="number" class="form-control" min="1" max="{{ max_images }}" value="{{ form.number }}" required>
-                </div>
-                <div class="form-group col-sm-6 col-lg-4">
-                    <label for="steps">Steps</label>
-                    <select id="steps" name="steps" class="form-control">
-                    {% for value, label in step_choices.items() %}
-                        <option value="{{ value }}"{% if value == form.steps %} selected{% endif %}>{{ label }}</option>
-                    {% endfor %}
-                    </select>
-                </div>
-                <div class="form-group col-sm-6 col-lg-2">
-                    <label for="seed">Seed</label>
-                    <input type="number" id="seed" name="seed" class="form-control" min="0" max="{{ max_seed }}" value="{{ form.seed }}" placeholder="Random">
-                </div>
-            </div>
-            <button type="submit" class="btn btn-primary">Generate</button>
-            <span class="busy" role="status"></span>
+            <h2>Generate images</h2>
+
+            <label for="model">Image type</label>
+            <select id="model" name="model">
+            {% for name, model in models.items() %}
+                <option value="{{ name }}"{% if name == form.model %} selected{% endif %}>{{ model.label }}{% if model.modified is none %} (file missing){% endif %}</option>
+            {% endfor %}
+            </select>
+
+            <label for="number">Number of images</label>
+            <input type="number" id="number" name="number" min="1" max="{{ max_images }}" value="{{ form.number }}" required>
+
+            <label for="steps">Steps</label>
+            <select id="steps" name="steps">
+            {% for value, label in step_choices.items() %}
+                <option value="{{ value }}"{% if value == form.steps %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+            </select>
+
+            <label for="seed">Seed</label>
+            <input type="number" id="seed" name="seed" min="0" max="{{ max_seed }}" value="{{ form.seed }}" placeholder="Random">
+
+            <button type="submit" class="primary">Generate</button>
+            <p class="busy" role="status"></p>
         </form>
 
+        <div class="output">
         {% if error %}
-        <p class="message bad" role="alert">{{ error }}</p>
-        {% endif %}
-
-        {% if result %}
-        <div class="result">
-            <h3>{{ result.label }}</h3>
-            <p>{{ "%.1f"|format(result.seconds) }} seconds on the {{ device }}. Steps: {{ result.steps }}. Seed: {{ result.seed }}.</p>
-            {{ quality_list(result.quality) }}
+            <p class="empty bad" role="alert">{{ error }}</p>
+        {% elif result %}
+            <div class="output-head">
+                <h2>{{ result.label }}</h2>
+                <p>{{ "%.1f"|format(result.seconds) }} seconds. Steps: {{ result.steps }}. Seed: {{ result.seed }}.</p>
+            </div>
             <div class="images">
             {% for image in result.images %}
                 <img src="{{ image }}" alt="{{ result.label }}, image {{ loop.index }}">
             {% endfor %}
             </div>
+            {{ quality_list(result.quality) }}
             <p class="hint">These readings catch broken output: noise above {{ limits.noise }}, contrast below {{ limits.contrast }} or variety below {{ limits.variety }}. Judge by eye whether the pictures look right. To get the same images again, use the same seed, steps and number of images.</p>
-        </div>
+        {% else %}
+            <p class="empty">Your images will appear here.</p>
         {% endif %}
+        </div>
     </section>
 
     <section id="check">
-        <h2>Check your models</h2>
-        <p>Each check loads the model and generates two quick images.{% if device == "CPU" %} On a CPU, this can take a minute per model.{% endif %}</p>
         <form action="{{ url_for('check') }}#check" method="post" data-busy="Checking">
-            <div class="table-responsive">
-            <table class="table">
-                <thead><tr><th>Model</th><th>Result</th><th>Images</th><th><span class="sr-only">Action</span></th></tr></thead>
-                <tbody>
-                {% for name, model in models.items() %}
-                {% set check = checks.get(name) %}
-                <tr>
-                    <td>{{ model.label }}<br><small>{{ model.path.name }}</small></td>
-                    <td>
-                    {% if check %}
-                        <strong class="{{ 'good' if check.ok else 'bad' }}">{{ check.message }}</strong>
-                        {% if check.quality %}{{ quality_list(check.quality) }}{% endif %}
-                    {% elif model.modified is none %}
-                        <strong class="bad">File is missing</strong>
-                    {% else %}
-                        Not checked yet
-                    {% endif %}
-                    </td>
-                    <td class="images small-images">
-                    {% if check %}{% for image in check.images %}
-                        <img src="{{ image }}" alt="{{ model.label }}, test image {{ loop.index }}">
-                    {% endfor %}{% endif %}
-                    </td>
-                    <td><button type="submit" name="check" value="{{ name }}" class="btn btn-outline-primary btn-sm" aria-label="Check {{ model.label }}">Check</button></td>
-                </tr>
-                {% endfor %}
-                </tbody>
-            </table>
+            <div class="section-head">
+                <div>
+                    <h2>Check your models</h2>
+                    <p>Each check loads the model and generates two quick images.{% if device == "CPU" %} On a CPU, this can take a minute per model.{% endif %}</p>
+                </div>
+                <button type="submit" name="check" value="all">Check all models</button>
             </div>
-            <button type="submit" name="check" value="all" class="btn btn-primary">Check all models</button>
-            <span class="busy" role="status"></span>
+            <p class="busy" role="status"></p>
+            {% if check_error %}
+            <p class="bad" role="alert">{{ check_error }}</p>
+            {% endif %}
+
+            <ul class="models">
+            {% for name, model in models.items() %}
+            {% set check = checks.get(name) %}
+                <li>
+                    <div class="thumbs">
+                    {% if check and check.images %}
+                        {% for image in check.images %}
+                        <img src="{{ image }}" alt="{{ model.label }}, test image {{ loop.index }}">
+                        {% endfor %}
+                    {% else %}
+                        <span></span><span></span>
+                    {% endif %}
+                    </div>
+                    <div class="model-head">
+                        <h3>{{ model.label }}</h3>
+                        <button type="submit" name="check" value="{{ name }}" aria-label="Check {{ model.label }}">Check</button>
+                    </div>
+                    <p class="file">{{ model.path.name }}</p>
+                    {% if check %}
+                    <p class="status {{ 'good' if check.ok else 'bad' }}">{{ check.message }}</p>
+                    {% if check.quality %}{{ quality_list(check.quality) }}{% endif %}
+                    {% elif model.modified is none %}
+                    <p class="status bad">File is missing</p>
+                    {% else %}
+                    <p class="status">Not checked yet</p>
+                    {% endif %}
+                </li>
+            {% endfor %}
+            </ul>
         </form>
-        {% if check_error %}
-        <p class="message bad" role="alert">{{ check_error }}</p>
-        {% endif %}
     </section>
 
     <section>
         <h2>Examples</h2>
         <div class="examples">
-            <img src="static/result_1.jpeg" alt="Example images">
-            <img src="static/result.jpeg" alt="Example images">
-            <img src="static/result_2.jpeg" alt="Example images">
-            <img src="static/result_6.jpg" alt="Example images">
-            <img src="static/result_10.jpg" alt="Example images">
-            <img src="static/result_8.jpg" alt="Example images">
+            <img src="static/result_1.jpeg" alt="Generated anime faces">
+            <img src="static/result_6.jpg" alt="Generated human faces">
+            <img src="static/result.jpeg" alt="Generated anime faces">
+            <img src="static/result_8.jpg" alt="Generated human faces">
+            <img src="static/result_2.jpeg" alt="Generated anime faces">
+            <img src="static/result_10.jpg" alt="Generated flowers">
         </div>
     </section>
 
@@ -141,6 +147,34 @@
 </main>
 
 <script>
+// Fill the output area with moving noise, one tile per image, until the page reloads.
+function showNoise(count) {
+    var output = document.querySelector(".output");
+    var tiles = document.createElement("div");
+    tiles.className = "images";
+    var canvases = [];
+    for (var i = 0; i < count; i++) {
+        var canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 64;
+        tiles.appendChild(canvas);
+        canvases.push(canvas.getContext("2d"));
+    }
+    output.replaceChildren(tiles);
+    function draw() {
+        canvases.forEach(function (context) {
+            var noise = context.createImageData(64, 64);
+            for (var j = 0; j < noise.data.length; j++) {
+                noise.data[j] = j % 4 === 3 ? 255 : Math.random() * 256;
+            }
+            context.putImageData(noise, 0, 0);
+        });
+    }
+    draw();
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        setInterval(draw, 150);
+    }
+}
+
 // Show progress while the server works, and block a second click.
 document.querySelectorAll("form[data-busy]").forEach(function (form) {
     form.addEventListener("submit", function () {
@@ -151,6 +185,7 @@ document.querySelectorAll("form[data-busy]").forEach(function (form) {
         }
         update();
         setInterval(update, 1000);
+        if (form.elements.number) { showNoise(Number(form.elements.number.value)); }
         // Wait until the browser has read the clicked button's value.
         setTimeout(function () {
             document.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
