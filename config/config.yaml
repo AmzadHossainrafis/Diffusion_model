@@ -1,8 +1,9 @@
 # Relative paths are resolved from the project root.
 Train_config:
-  train_name: 'diffusion unconditional'
+  train_name: 'ffhq'
   batch_size: 64 # lower this if the GPU runs out of memory
-  train_steps : 200000 # number of batches, whatever the dataset size
+  num_workers : 8 # processes that read the image files when training starts
+  train_steps : 500000 # number of batches, whatever the dataset size
   save_every : 2000 # steps between checkpoints
   resume : True # continue the last run with the same train_name; False starts again
   lr : 0.0002
@@ -52,7 +53,7 @@ model_config:
   cha_in: 3
   cha_out: 3 
   time_dim : 256 
-  dropout : 0.1 # about 0.05 for large datasets, 0.25 for small ones
+  dropout : 0.05 # about 0.05 for large datasets, 0.25 for small ones
   device: cuda 
   selfattn: 
     n_head: 4 

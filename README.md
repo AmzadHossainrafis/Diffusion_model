@@ -62,7 +62,7 @@ docker run -p 5000:5000 diffusion-model
 
 ## Web app
 
-<img src="static/web_app.png" alt="The web app, showing three generated faces and the model check table" width="700">
+<img src="static/web_app.png" alt="The web app, showing four generated flowers and the check results of five models" width="800">
 
 - **Generate images:** choose the image type, number of images, steps and seed. The same seed and settings give the same images again.
 - **Check your models:** loads each model and generates two test images. Every checkpoint in `artifacts/model_ckpt/` is listed, including ones you train yourself.
@@ -111,10 +111,10 @@ save_images(images, "flowers.png")
 
    | Setting | Default | Notes |
    |---|---|---|
-   | `train_name` | `diffusion unconditional` | Used in the checkpoint file names |
+   | `train_name` | `ffhq` | Used in the checkpoint file names |
    | `batch_size` | 64 | Lower it if the GPU runs out of memory |
-   | `train_steps` | 200000 | Number of batches, whatever the dataset size |
-   | `dropout` | 0.1 | About 0.05 for large datasets, 0.25 for small ones |
+   | `train_steps` | 500000 | Number of batches, whatever the dataset size |
+   | `dropout` | 0.05 | About 0.05 for large datasets, 0.25 for small ones |
    | `flip` | 0.5 | Set to 0 if your images contain text |
    | `compile` | True | The first step is slow. Turn it off if it doesn't speed up your GPU |
    | `resume` | True | Continues the last run with the same `train_name` |
@@ -125,7 +125,7 @@ save_images(images, "flowers.png")
    python src/Diffusion/pipeline/train_pipeline.py
    ```
 
-The model is saved to `artifacts/model_ckpt/` every 2,000 steps and appears in the web app. Run the same command again to continue after an interruption.
+All images are resized and loaded into memory first, which takes about 1.2 GB per 100,000 images. The model is then saved to `artifacts/model_ckpt/` every 2,000 steps and appears in the web app. Run the same command again to continue after an interruption.
 
 With fewer than about 5,000 images, a diffusion model can start [copying its training images](https://arxiv.org/abs/2310.02664), so compare your results with the originals.
 

@@ -127,7 +127,7 @@ class Trainer:
 
     def train_step(self, images):
         """Runs one optimizer step on a batch of images and returns the loss."""
-        images = images.to(self.device)
+        images = images.to(self.device, non_blocking=True)
         t = self.diffusion.sample_timesteps(images.shape[0]).to(self.device)
         x_t, noise = self.diffusion.noise_images(images, t)
         with torch.autocast(
