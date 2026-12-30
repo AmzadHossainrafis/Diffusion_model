@@ -35,7 +35,13 @@ def get_data(
     logger.info(f"current transforms {transforms}")
 
     dataset = torchvision.datasets.ImageFolder(dataset_dir, transform=transforms)
-    dataloader = DataLoader(dataset, batch_size=batch_size, shuffle=shuffle)
+    # A smaller last batch would make torch.compile recompile the model.
+    dataloader = DataLoader(
+        dataset,
+        batch_size=batch_size,
+        shuffle=shuffle,
+        drop_last=len(dataset) >= batch_size,
+    )
 
     logger.info("data loading done ")
 

@@ -1,9 +1,13 @@
 # Relative paths are resolved from the project root.
 Train_config:
   train_name: 'diffusion unconditional'
-  batch_size: 4 
-  epochs : 500 
-  lr : 0.0003
+  batch_size: 64 # lower this if the GPU runs out of memory
+  train_steps : 200000 # number of batches, whatever the dataset size
+  save_every : 2000 # steps between checkpoints
+  lr : 0.0002
+  warmup_steps : 5000
+  amp : True # mixed precision (GPU only)
+  compile : True # torch.compile: slow first step, faster afterwards
   device : cuda
   shaffle : True 
   intrable : 1
@@ -13,7 +17,7 @@ Train_config:
   figs : fig/
   dataset : dataset/images/
   ema_enable : True 
-  ema : 0.999
+  ema : 0.9999
 
 Noise_schedule: 
   start : 0.0001
@@ -27,8 +31,9 @@ Dir :
 
 Transform_config : 
   image_size : 64 
-  resize : 80 
+  resize : 64 
   crop : 64 
+  flip : 0.5 # chance of a horizontal flip; use 0 if images contain text
  
   mean : 
     - 0.5
@@ -46,6 +51,7 @@ model_config:
   cha_in: 3
   cha_out: 3 
   time_dim : 256 
+  dropout : 0.1 # about 0.05 for large datasets, 0.25 for small ones
   device: cuda 
   selfattn: 
     n_head: 4 

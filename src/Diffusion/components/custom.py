@@ -23,28 +23,13 @@ class EMA:
         self.beta = beta
         self.step = 0
 
-    def update_model_average(self, ma_model, current_model):
-        for current_params, ma_params in zip(
-            current_model.parameters(), ma_model.parameters()
-        ):
-            old_weight, up_weight = ma_params.data, current_params.data
-            ma_params.data = self.update_average(old_weight, up_weight)
-
-    def update_average(self, old, new):
-        if old is None:
-            return new
-        return old * self.beta + (1 - self.beta) * new
-
-    def step_ema(self, ema_model, model, step_start_ema=2000):
-        if self.step < step_start_ema:
-            self.reset_parameters(ema_model, model)
-            self.step += 1
-            return
-        self.update_model_average(ema_model, model)
+    @torch.no_grad()
+    def step_ema(self, ema_model, model):
+        # Ramp beta up so that early, untrained weights don't linger in the average.
+        beta = min(self.beta, (1 + self.step) / (10 + self.step))
+        for ma_params, params in zip(ema_model.parameters(), model.parameters()):
+            ma_params.lerp_(params, 1 - beta)
         self.step += 1
-
-    def reset_parameters(self, ema_model, model):
-        ema_model.load_state_dict(model.state_dict())
 
 
 class SelfAttention(nn.Module):
@@ -83,8 +68,8 @@ class SelfAttention(nn.Module):
         # Reshape input and apply layer normalization
         x = x.view(-1, self.channels, self.size * self.size).swapaxes(1, 2)
         x_ln = self.ln(x)
-        # Compute self-attention
-        attention_value, _ = self.mha(x_ln, x_ln, x_ln)
+        # Compute self-attention. need_weights=False enables the memory-efficient version.
+        attention_value, _ = self.mha(x_ln, x_ln, x_ln, need_weights=False)
         # Add residual connection and process through feed-forward network
         attention_value = attention_value + x
         attention_value = self.ff_self(attention_value) + attention_value
@@ -110,12 +95,13 @@ class DoubleConv(nn.Module):
         out_channels (int): The number of output channels for the second convolutional layer.
         mid_channels (int, optional): The number of output channels for the first convolutional layer and input channels for the second. If not specified, it defaults to the same number as out_channels, making both convolutional blocks identical in terms of channel dimensions.
         use_residual (bool, optional): Specifies whether to include a residual connection that adds the input to the output. Defaults to False.
+        dropout (float, optional): The dropout probability between the two convolutional blocks. Defaults to 0.
 
     Methods:
         forward(x): Defines the forward pass of the module. Takes an input tensor `x` and passes it through the two convolutional blocks. If use_residual is True, the original input is added to the output of these blocks before returning.
     """
 
-    def __init__(self, in_channels, out_channels, mid_channels=None, residual=False):
+    def __init__(self, in_channels, out_channels, mid_channels=None, residual=False, dropout=0.0):
         super().__init__()
         self.residual = residual
         if not mid_channels:
@@ -123,7 +109,8 @@ class DoubleConv(nn.Module):
         self.double_conv = nn.Sequential(
             nn.Conv2d(in_channels, mid_channels, kernel_size=3, padding=1, bias=False),
             nn.GroupNorm(1, mid_channels),
-            nn.GELU(),
+            # Nested so that the layer numbering in saved checkpoints stays the same.
+            nn.Sequential(nn.GELU(), nn.Dropout(dropout)),
             nn.Conv2d(mid_channels, out_channels, kernel_size=3, padding=1, bias=False),
             nn.GroupNorm(1, out_channels),
         )
@@ -166,12 +153,12 @@ class Down(nn.Module):
                        and adds the expanded embedding to the output feature map.
     """
 
-    def __init__(self, in_channels, out_channels, emb_dim=256):
+    def __init__(self, in_channels, out_channels, emb_dim=256, dropout=0.0):
         super().__init__()
         self.maxpool_conv = nn.Sequential(
             nn.MaxPool2d(2),
-            DoubleConv(in_channels, in_channels, residual=True),
-            DoubleConv(in_channels, out_channels),
+            DoubleConv(in_channels, in_channels, residual=True, dropout=dropout),
+            DoubleConv(in_channels, out_channels, dropout=dropout),
         )
 
         self.emb_layer = nn.Sequential(
@@ -203,13 +190,13 @@ class Up(nn.Module):
         forward(x, skip_x, t): Defines the computation performed at every call. It takes an input tensor `x`, a skip connection tensor `skip_x`, and an embedding tensor `t`. The method upsamples `x`, concatenates it with `skip_x`, processes the result through convolutional blocks, and integrates the processed embedding into the final feature map.
     """
 
-    def __init__(self, in_channels, out_channels, emb_dim=256):
+    def __init__(self, in_channels, out_channels, emb_dim=256, dropout=0.0):
         super().__init__()
 
         self.up = nn.Upsample(scale_factor=2, mode="bilinear", align_corners=True)
         self.conv = nn.Sequential(
-            DoubleConv(in_channels, in_channels, residual=True),
-            DoubleConv(in_channels, out_channels, in_channels // 2),
+            DoubleConv(in_channels, in_channels, residual=True, dropout=dropout),
+            DoubleConv(in_channels, out_channels, in_channels // 2, dropout=dropout),
         )
 
         self.emb_layer = nn.Sequential(

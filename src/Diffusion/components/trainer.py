@@ -34,7 +34,7 @@ class Trainer:
 
     Methods:
         setup_logging(name): Sets up logging with a specified name.
-        train(epochs): Trains the model for a specified number of epochs.
+        train(train_steps, save_every): Trains the model for a specified number of steps.
         save_images(images, path): Saves images to a specified path. Placeholder for
         implementation.
     """
@@ -57,7 +57,23 @@ class Trainer:
         )
         self.dataloader = dataloader
         self.model = model.to(self.device)
+        self.device_type = torch.device(self.device).type
         self.optimizer = optim.AdamW(self.model.parameters(), lr=train_config["lr"])
+        warmup_steps = max(1, train_config["warmup_steps"])
+        self.scheduler = optim.lr_scheduler.LambdaLR(
+            self.optimizer, lambda step: min(1.0, (step + 1) / warmup_steps)
+        )
+
+        # bfloat16 is the most stable, but older GPUs only support float16, which needs
+        # gradient scaling.
+        self.amp_dtype = None
+        if train_config["amp"] and self.device_type == "cuda":
+            bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
+            self.amp_dtype = torch.bfloat16 if bf16 else torch.float16
+        self.scaler = torch.amp.GradScaler(
+            self.device_type, enabled=self.amp_dtype == torch.float16
+        )
+
         self.mse = nn.MSELoss()
         self.diffusion = diffusion
         self.l = len(dataloader)
@@ -65,13 +81,47 @@ class Trainer:
         if self.ema:
             self.Ema = EMA(train_config["ema"])
             self.Ema_model = copy.deepcopy(self.model).eval().requires_grad_(False)
+        if train_config["compile"]:
+            # Compiles in place. torch.compile(model) would rename the checkpoint weights.
+            self.model.compile()
 
-    def train(self, epochs=train_config["epochs"]):
+    def save_checkpoint(self, ckpt_dir):
+        """Saves the averaged (EMA) weights if enabled, otherwise the raw weights."""
+        model, suffix = (self.Ema_model, "_ema") if self.ema else (self.model, "")
+        name = f"{train_config['train_name']}{suffix}_ckpt_.pt"
+        torch.save(model.state_dict(), os.path.join(ckpt_dir, name))
+
+    def train_step(self, images):
+        """Runs one optimizer step on a batch of images and returns the loss."""
+        images = images.to(self.device)
+        t = self.diffusion.sample_timesteps(images.shape[0]).to(self.device)
+        x_t, noise = self.diffusion.noise_images(images, t)
+        with torch.autocast(
+            self.device_type, dtype=self.amp_dtype, enabled=self.amp_dtype is not None
+        ):
+            predicted_noise = self.model(x_t, t)
+        loss = self.mse(predicted_noise.float(), noise)
+
+        self.optimizer.zero_grad()
+        self.scaler.scale(loss).backward()
+        self.scaler.step(self.optimizer)
+        self.scaler.update()
+        self.scheduler.step()
+        if self.ema:
+            self.Ema.step_ema(self.Ema_model, self.model)
+        return loss.item()
+
+    def train(
+        self,
+        train_steps=train_config["train_steps"],
+        save_every=train_config["save_every"],
+    ):
         """
-        Trains the model for a specified number of epochs.
+        Trains the model for a fixed number of steps, repeating the dataset as needed.
 
         Parameters:
-            epochs (int, optional): The number of epochs to train the model. Defaults to 500.
+            train_steps (int, optional): The number of batches to train on.
+            save_every (int, optional): The number of steps between checkpoints.
         """
 
         ckpt_dir = resolve_path(train_config["model_ckpt"])
@@ -80,51 +130,29 @@ class Trainer:
         try:
             logger.info("Initializing Trainer")
             logger.info(f"train_config {train_config}")
+            logger.info(f"mixed precision: {self.amp_dtype}")
 
-            for epoch in range(epochs):
-                # logger.info(f"Starting epoch {epoch}:")
-                pbar = tqdm(self.dataloader)
-                for i, (images, _) in enumerate(pbar):
-                    images = images.to(self.device)
-                    t = self.diffusion.sample_timesteps(images.shape[0]).to(self.device)
-                    x_t, noise = self.diffusion.noise_images(images, t)
-                    predicted_noise = self.model(x_t, t)
-                    loss = self.mse(noise, predicted_noise)
-                    # logger.info(f"Epoch {epoch}, Batch {i}: MSE Loss = {loss.item()}")
-                    self.optimizer.zero_grad()
-                    loss.backward()
-                    self.optimizer.step()
-                    if self.ema:
-                        self.Ema.step_ema(self.Ema_model, self.model)
-
-                    pbar.set_postfix(MSE=loss.item())
-
-                # if epoch % train_config["intrable"] == 0:
-                #     sampled_images = self.diffusion.sample(
-                #         self.model, n=train_config["num_sample"]
-                #     )
-                #     save_images(
-                #         sampled_images,
-                #         os.path.join(
-                #             train_config["figs"], f"prediction_on_{epoch}.jpg"
-                #         ),
-                #     )
-                if self.ema:
-                    torch.save(
-                        self.Ema_model.state_dict(),
-                        os.path.join(
-                            ckpt_dir,
-                            f"{train_config['train_name']}_ema_ckpt_.pt",
-                        ),
-                    )
-                else:
-                    torch.save(
-                        self.model.state_dict(),
-                        os.path.join(
-                            ckpt_dir,
-                            f"{train_config['train_name']}_ckpt_.pt",
-                        ),
-                    )
+            step = 0
+            with tqdm(total=train_steps) as pbar:
+                while step < train_steps:
+                    for images, _ in self.dataloader:
+                        loss = self.train_step(images)
+                        step += 1
+                        pbar.update()
+                        pbar.set_postfix(MSE=loss)
+                        if step % save_every == 0 or step == train_steps:
+                            self.save_checkpoint(ckpt_dir)
+                            # sampled_images = self.diffusion.sample(
+                            #     self.model, n=train_config["num_sample"]
+                            # )
+                            # save_images(
+                            #     sampled_images,
+                            #     os.path.join(
+                            #         train_config["figs"], f"prediction_on_{step}.jpg"
+                            #     ),
+                            # )
+                        if step == train_steps:
+                            break
         except Exception as e:
             logger.info(f"Error  occared {e}")
             raise CustomException(e, sys)

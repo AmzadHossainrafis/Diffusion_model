@@ -14,9 +14,9 @@ pipeline = PredictionPipeline(img_size=64)
 
 # Menu options: form value -> (label, checkpoint)
 MODELS = {
-    "celeba": ("Human face", resolve_path("artifacts/model_ckpt/celeba_ckpt.pt")),
+    "celeba": ("Human face", resolve_path("artifacts/model_ckpt/humanface.pt")),
     "anime_face": ("Anime face", resolve_path("artifacts/model_ckpt/anime_face_ckpt.pt")),
-    "flower": ("Flowers", resolve_path("artifacts/model_ckpt/flower_ckpt.pt")),
+    "flower": ("Flowers", resolve_path("artifacts/model_ckpt/flower.pt")),
 }
 DEFAULT_MODEL = "anime_face"
 MAX_IMAGES = 10
