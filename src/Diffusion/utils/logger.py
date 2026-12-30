@@ -2,12 +2,13 @@ import os
 import sys
 import logging
 import datetime as dt
+from Diffusion.utils.paths import resolve_path
 
 today = dt.datetime.today().strftime("%Y-%m-%d")
 logging_str = "[%(asctime)s: %(levelname)s: %(module)s: %(message)s]"
 
 
-dir = r"/home/amzad/Desktop/diffusion/logs"
+dir = resolve_path("logs")
 
 
 log_filepath = os.path.join(dir, f"running_logs_{today}.log")

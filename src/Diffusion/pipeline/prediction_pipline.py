@@ -3,6 +3,11 @@ import torch
 from tqdm import tqdm
 from Diffusion.utils.logger import logger
 from Diffusion.utils.exception import CustomException
+from Diffusion.utils.paths import CONFIG_PATH, resolve_path
+from Diffusion.utils.utils import read_config
+from Diffusion.components.ddim import ddim_sample
+
+image_size = read_config(CONFIG_PATH)["Transform_config"]["image_size"]
 
 
 class PredictionPipeline:
@@ -11,7 +16,7 @@ class PredictionPipeline:
         noise_steps=1000,
         beta_start=1e-4,
         beta_end=0.02,
-        img_size=256,
+        img_size=image_size,
         device="cuda",
     ):
         self.noise_steps = noise_steps
@@ -26,7 +31,15 @@ class PredictionPipeline:
     def prepare_noise_schedule(self):
         return torch.linspace(self.beta_start, self.beta_end, self.noise_steps)
 
-    def result(self, model, n):
+    def result(self, model, n, sampler="ddim", sample_steps=100):
+        """
+        Generates n images.
+
+        sampler: "ddim" (fast) or "ddpm" (one model call per noise step).
+        sample_steps: number of DDIM steps. Ignored by "ddpm".
+        """
+        if sampler not in ("ddim", "ddpm"):
+            raise ValueError(f"Unknown sampler: {sampler}")
         # clear cache
         # torch.cuda.empty_cache()
         # #clear memory
@@ -36,26 +49,29 @@ class PredictionPipeline:
         try:
             with torch.no_grad():
                 x = torch.randn((n, 3, self.img_size, self.img_size)).to(self.device)
-                for i in tqdm(reversed(range(1, self.noise_steps)), position=0):
-                    t = (torch.ones(n) * i).long().to(self.device)
-                    predicted_noise = model(x, t)
-                    alpha = self.alpha[t][:, None, None, None]
-                    alpha_hat = self.alpha_hat[t][:, None, None, None]
-                    beta = self.beta[t][:, None, None, None]
-                    if i > 1:
-                        noise = torch.randn_like(x)
-                    else:
-                        noise = torch.zeros_like(x)
-                    x = (
-                        1
-                        / torch.sqrt(alpha)
-                        * (
-                            x
-                            - ((1 - alpha) / (torch.sqrt(1 - alpha_hat)))
-                            * predicted_noise
+                if sampler == "ddim":
+                    x = ddim_sample(model, x, self.alpha_hat, sample_steps)
+                else:
+                    for i in tqdm(reversed(range(1, self.noise_steps)), position=0):
+                        t = (torch.ones(n) * i).long().to(self.device)
+                        predicted_noise = model(x, t)
+                        alpha = self.alpha[t][:, None, None, None]
+                        alpha_hat = self.alpha_hat[t][:, None, None, None]
+                        beta = self.beta[t][:, None, None, None]
+                        if i > 1:
+                            noise = torch.randn_like(x)
+                        else:
+                            noise = torch.zeros_like(x)
+                        x = (
+                            1
+                            / torch.sqrt(alpha)
+                            * (
+                                x
+                                - ((1 - alpha) / (torch.sqrt(1 - alpha_hat)))
+                                * predicted_noise
+                            )
+                            + torch.sqrt(beta) * noise
                         )
-                        + torch.sqrt(beta) * noise
-                    )
             x = (x.clamp(-1, 1) + 1) / 2
             x = (x * 255).type(torch.uint8)
         except Exception as e:
@@ -71,7 +87,7 @@ if __name__ == "__main__":
     from Diffusion.components.models import *
 
     model = UNet().to("cuda")
-    model_ckpt = "/home/amzad/Desktop/diffusion/artifacts/model_ckpt/flower.pt"
+    model_ckpt = resolve_path("artifacts/model_ckpt/flower.pt")
     model.load_state_dict(torch.load(model_ckpt))
     # model = model.to("cuda")
 
@@ -80,5 +96,5 @@ if __name__ == "__main__":
 
     from Diffusion.utils.utils import save_images, plot_images
 
-    fig_path = "/home/amzad/Desktop/diffusion/fig/result_14.jpg"
+    fig_path = resolve_path("fig/result_14.jpg")
     save_images(result, fig_path)

@@ -40,27 +40,27 @@
 
 <div class="container">
     <h1>Generate images</h1>
-    #droopdown asking the user to select what type of image they want to generate options are humanface , anime face , flowers 
-    <div class="dropdown">
-        <button class="btn btn-primary dropdown-toggle" type="button" id="dropdownMenuButton" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
-          Select image type
-        </button>
-        <div class="dropdown-menu" aria-labelledby="dropdownMenuButton">
-          <a class="dropdown-item" href="#">Human face</a>
-          <a class="dropdown-item" href="#">Anime face</a>
-          <a class="dropdown-item" href="#">Flowers</a>
-        </div>
-
-
-
-    </div>
-   
-
-    <form action="/generate" method="post">
+    <form action="{{ url_for('predict') }}#result" method="post">
+        <label for="model">Image type:</label>
+        <select id="model" name="model">
+        {% for name, label in models.items() %}
+            <option value="{{ name }}"{% if name == selected %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+        </select>
         <label for="number">Number of images to generate:</label>
-        <input type="number" id="number" name="number" min="1" max="10" required>
+        <input type="number" id="number" name="number" min="1" max="{{ max_images }}" value="{{ number or 5 }}" required>
         <button type="submit">Generate</button>
     </form> 
+
+    <div id="result">
+    {% if error %}
+        <p class="text-danger">{{ error }}</p>
+    {% endif %}
+    {% if image %}
+        <h2>Generated images: {{ models[selected] }}</h2>
+        <img src="data:image/png;base64,{{ image }}" alt="Generated images" style="width: 100%; max-width: 660px; image-rendering: pixelated;">
+    {% endif %}
+    </div>
 
 
 

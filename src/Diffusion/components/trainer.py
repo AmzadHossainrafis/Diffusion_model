@@ -5,7 +5,7 @@ import torch
 import torch.nn as nn
 import torch.optim as optim
 from tqdm import tqdm
-from pathlib import Path
+from Diffusion.utils.paths import CONFIG_PATH, resolve_path
 from Diffusion.utils.utils import read_config
 from Diffusion.utils.logger import logger
 from Diffusion.utils.exception import CustomException
@@ -13,7 +13,7 @@ from Diffusion.components.noise_sheduler import Diffusion
 from Diffusion.components.custom import EMA
 
 
-train_config =read_config(f"{Path.cwd().parents[2]}/config/config.yaml")[
+train_config =read_config(CONFIG_PATH)[
     "Train_config"
 ]
 
@@ -63,7 +63,7 @@ class Trainer:
         self.l = len(dataloader)
         self.ema = ema
         if self.ema:
-            self.Ema = EMA(0.99)
+            self.Ema = EMA(train_config["ema"])
             self.Ema_model = copy.deepcopy(self.model).eval().requires_grad_(False)
 
     def train(self, epochs=train_config["epochs"]):
@@ -73,6 +73,9 @@ class Trainer:
         Parameters:
             epochs (int, optional): The number of epochs to train the model. Defaults to 500.
         """
+
+        ckpt_dir = resolve_path(train_config["model_ckpt"])
+        os.makedirs(ckpt_dir, exist_ok=True)
 
         try:
             logger.info("Initializing Trainer")
@@ -110,7 +113,7 @@ class Trainer:
                     torch.save(
                         self.Ema_model.state_dict(),
                         os.path.join(
-                            train_config["model_ckpt"],
+                            ckpt_dir,
                             f"{train_config['train_name']}_ema_ckpt_.pt",
                         ),
                     )
@@ -118,7 +121,7 @@ class Trainer:
                     torch.save(
                         self.model.state_dict(),
                         os.path.join(
-                            train_config["model_ckpt"],
+                            ckpt_dir,
                             f"{train_config['train_name']}_ckpt_.pt",
                         ),
                     )

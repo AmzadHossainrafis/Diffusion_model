@@ -1,33 +1,14 @@
 import sys
-from pathlib import Path
 from tqdm import tqdm
 import torch
 from Diffusion.utils.logger import logger
 from Diffusion.utils.exception import CustomException
+from Diffusion.utils.paths import CONFIG_PATH
 from Diffusion.utils.utils import read_config
+from Diffusion.components.ddim import ddim_sample
 
-"""
-bug : line 122 : throughing error .
-
- Error: The size of tensor a (48) must match the size of tensor b (3)
-   at non-singleton dimension 0 in
- /home/amzad/miniconda3/envs/torch_env/lib/python3.9/site-packages/Diffusion/components/noise_sheduler.py at 
- line 122 in /home/amzad/Desktop/diffusion/src/Diffusion/components/trainer.py 
- at line 99
-
-solution :
-not sure about the solution but the error is occuring because of the mismatch of the tensor size.
-
-
-solution : 
-Diffusion(64)
-
-"""
-
-
-noise_schedule_config = read_config(f"{Path.cwd().parents[2]}/config/config.yaml")[
-    "Noise_schedule"
-]
+config = read_config(CONFIG_PATH)
+noise_schedule_config = config["Noise_schedule"]
 
 
 class Diffusion:
@@ -58,7 +39,7 @@ class Diffusion:
         noise_steps=noise_schedule_config["steps"],
         beta_start=noise_schedule_config["start"],
         beta_end=noise_schedule_config["end"],
-        img_size=256,
+        img_size=config["Transform_config"]["image_size"],
         device=noise_schedule_config["device"],
     ):
         """
@@ -122,43 +103,50 @@ class Diffusion:
         # logger.info('creating new timestep ')
         return torch.randint(low=1, high=self.noise_steps, size=(n,))
 
-    def sample(self, model, n):
+    def sample(self, model, n, sampler="ddim", sample_steps=100):
         """
         Generates n new images by reversing the diffusion process using the provided model.
 
         Parameters:
             model (torch.nn.Module): The model to use for generating images.
             n (int): The number of images to generate.
+            sampler (str): 'ddim' (fast) or 'ddpm' (one model call per noise step).
+            sample_steps (int): The number of DDIM steps. Ignored by 'ddpm'.
 
         Returns:
             torch.Tensor: A tensor of generated images.
         """
+        if sampler not in ("ddim", "ddpm"):
+            raise ValueError(f"Unknown sampler: {sampler}")
         logger.info(f"Sampling {n} new images....")
         model.eval()
         with torch.no_grad():
             try:
                 logger.info(f"sampaling image : {n}")
                 x = torch.randn((n, 3, self.img_size, self.img_size)).to(self.device)
-                for i in tqdm(reversed(range(1, self.noise_steps)), position=0):
-                    t = (torch.ones(n) * i).long().to(self.device)
-                    predicted_noise = model(x, t)
-                    alpha = self.alpha[t][:, None, None, None]
-                    alpha_hat = self.alpha_hat[t][:, None, None, None]
-                    beta = self.beta[t][:, None, None, None]
-                    if i > 1:
-                        noise = torch.randn_like(x)
-                    else:
-                        noise = torch.zeros_like(x)
-                    x = (
-                        1
-                        / torch.sqrt(alpha)
-                        * (
-                            x
-                            - ((1 - alpha) / (torch.sqrt(1 - alpha_hat)))
-                            * predicted_noise
+                if sampler == "ddim":
+                    x = ddim_sample(model, x, self.alpha_hat, sample_steps)
+                else:
+                    for i in tqdm(reversed(range(1, self.noise_steps)), position=0):
+                        t = (torch.ones(n) * i).long().to(self.device)
+                        predicted_noise = model(x, t)
+                        alpha = self.alpha[t][:, None, None, None]
+                        alpha_hat = self.alpha_hat[t][:, None, None, None]
+                        beta = self.beta[t][:, None, None, None]
+                        if i > 1:
+                            noise = torch.randn_like(x)
+                        else:
+                            noise = torch.zeros_like(x)
+                        x = (
+                            1
+                            / torch.sqrt(alpha)
+                            * (
+                                x
+                                - ((1 - alpha) / (torch.sqrt(1 - alpha_hat)))
+                                * predicted_noise
+                            )
+                            + torch.sqrt(beta) * noise
                         )
-                        + torch.sqrt(beta) * noise
-                    )
                 model.train()
                 x = (x.clamp(-1, 1) + 1) / 2
                 x = (x * 255).type(torch.uint8)

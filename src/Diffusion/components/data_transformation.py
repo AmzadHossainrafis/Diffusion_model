@@ -1,9 +1,9 @@
 import torchvision
-from pathlib import Path
+from Diffusion.utils.paths import CONFIG_PATH
 from Diffusion.utils.utils import read_config
 
 
-transform_config = read_config(f"{Path.cwd().parents[2]}/config/config.yaml")[
+transform_config = read_config(CONFIG_PATH)[
     "Transform_config"
 ]
 

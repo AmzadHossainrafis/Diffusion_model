@@ -31,7 +31,7 @@ def plot_images(images):
     plt.show()
 
 
-def save_images(images, path, **kwargs):
+def save_images(images, path, format=None, **kwargs):
     """
     Saves a grid of images as a single image file.
 
@@ -43,13 +43,14 @@ def save_images(images, path, **kwargs):
         images (torch.Tensor): A batch of images as a PyTorch tensor. The tensor shape
                                is expected to be (N, C, H, W), where N is the number of images,
                                C is the number of channels, H is the height, and W is the width.
-        path (str): The file path where the image will be saved.
+        path (str or file object): Where the image will be saved.
+        format (str, optional): The image format. Required when path is a file object.
         **kwargs: Additional keyword arguments passed to torchvision.utils.make_grid function.
     """
     grid = torchvision.utils.make_grid(images, **kwargs)
     ndarr = grid.permute(1, 2, 0).to("cpu").numpy()
     im = Image.fromarray(ndarr)
-    im.save(path)
+    im.save(path, format=format)
 
 
 def read_config(config_path):
