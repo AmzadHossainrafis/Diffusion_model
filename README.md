@@ -60,12 +60,16 @@ You need Python 3.10 or newer.
 
 ### Docker
 
-Add the weights first, because they are copied into the image. This version runs on the CPU.
+This runs the web app on the CPU, without installing Python. Put the weights in `artifacts/model_ckpt/` first (step 3 above), then run this in the project folder:
 
 ```bash
 docker build -t diffusion-model .
-docker run -p 5000:5000 diffusion-model
+docker run --rm -p 5000:5000 -v "$(pwd)/artifacts:/diffusion/artifacts" diffusion-model
 ```
+
+Open http://127.0.0.1:5000. Press Ctrl+C to stop it.
+
+The weights are not copied into the image. The container uses your `artifacts` folder, so new models and recent images appear without rebuilding. Build again only after changing the code. If the app can't read or save files there on Linux, add `--user "$(id -u):$(id -g)"` after `--rm`.
 
 ## Web app
 

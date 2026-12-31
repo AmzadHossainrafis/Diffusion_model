@@ -1,8 +1,11 @@
-.git
-build
-dataset
-fig
-logs
-artifacts/model_ckpt/*_state.pt
-artifacts/recent
-artifacts/vast
+# Leave everything out except what the web app needs
+*
+!app.py
+!requirements.txt
+!config
+!src
+!static
+!templates
+
+**/__pycache__
+**/*.egg-info
