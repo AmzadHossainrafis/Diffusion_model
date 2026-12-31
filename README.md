@@ -14,7 +14,7 @@ The banner is real output: the flower model turning random noise (t=999) into a 
 - **Memory-efficient training.** Attention uses PyTorch's optimized implementation, so training needs about a fifth of the memory per image.
 - **Modern training loop.** Mixed precision, `torch.compile`, learning rate warmup, averaged (EMA) weights, dropout and exact resume.
 - **Web app.** Generate images, compare settings, and check that each model works.
-- **Runs without a GPU.** The web app falls back to the CPU, and a Dockerfile is included.
+- **Runs without a GPU.** The web app falls back to the CPU, and a [Docker image](#docker) is ready to use.
 
 ## Results
 
@@ -60,16 +60,24 @@ You need Python 3.10 or newer.
 
 ### Docker
 
-This runs the web app on the CPU, without installing Python. Put the weights in `artifacts/model_ckpt/` first (step 3 above), then run this in the project folder:
+This runs the web app on the CPU, without installing Python or downloading the code. The ready-made image is on [Docker Hub](https://hub.docker.com/r/amzad880/diffusion-model), for Intel and AMD processors.
+
+1. Put the weights (step 3 above) in a folder named `artifacts/model_ckpt/`.
+2. Run this in the folder that contains `artifacts`:
+
+   ```bash
+   docker run --rm -p 5000:5000 -v "$(pwd)/artifacts:/diffusion/artifacts" amzad880/diffusion-model
+   ```
+
+3. Open http://127.0.0.1:5000. Press Ctrl+C to stop the app.
+
+The weights are not part of the image. The container uses your `artifacts` folder, so new models and recent images appear there without a new image. If the app can't read or save files in it on Linux, add `--user "$(id -u):$(id -g)"` after `--rm`.
+
+To build the image yourself, for example after changing the code, run this in the project folder. Then use `diffusion-model` as the image name in the command above.
 
 ```bash
 docker build -t diffusion-model .
-docker run --rm -p 5000:5000 -v "$(pwd)/artifacts:/diffusion/artifacts" diffusion-model
 ```
-
-Open http://127.0.0.1:5000. Press Ctrl+C to stop it.
-
-The weights are not copied into the image. The container uses your `artifacts` folder, so new models and recent images appear without rebuilding. Build again only after changing the code. If the app can't read or save files there on Linux, add `--user "$(id -u):$(id -g)"` after `--rm`.
 
 ## Web app
 
