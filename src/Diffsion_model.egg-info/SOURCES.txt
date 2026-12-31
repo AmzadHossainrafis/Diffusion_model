@@ -7,9 +7,11 @@ src/Diffsion_model.egg-info/dependency_links.txt
 src/Diffsion_model.egg-info/top_level.txt
 src/Diffusion/__init__.py
 src/Diffusion/components/__init__.py
+src/Diffusion/components/colour_offset.py
 src/Diffusion/components/custom.py
 src/Diffusion/components/data_loader.py
 src/Diffusion/components/data_transformation.py
+src/Diffusion/components/ddim.py
 src/Diffusion/components/models.py
 src/Diffusion/components/noise_sheduler.py
 src/Diffusion/components/trainer.py
@@ -19,4 +21,6 @@ src/Diffusion/pipeline/train_pipeline.py
 src/Diffusion/utils/__init__.py
 src/Diffusion/utils/exception.py
 src/Diffusion/utils/logger.py
+src/Diffusion/utils/paths.py
+src/Diffusion/utils/quality.py
 src/Diffusion/utils/utils.py

@@ -45,7 +45,8 @@ h3,
 p,
 ul,
 dl,
-dd {
+dd,
+figure {
     margin: 0;
     padding: 0;
 }
@@ -148,6 +149,31 @@ input::placeholder {
     opacity: 1;
 }
 
+.option {
+    align-items: start;
+    cursor: pointer;
+    display: flex;
+    gap: 10px;
+    margin-top: 20px;
+}
+
+.option input {
+    accent-color: var(--good);
+    flex: none;
+    height: 18px;
+    margin: 2px 0 0;
+    min-height: 0;
+    width: 18px;
+}
+
+.option small {
+    color: var(--muted);
+    display: block;
+    font-size: 0.85rem;
+    font-weight: 400;
+    line-height: 1.4;
+}
+
 button {
     background: var(--surface);
     cursor: pointer;
@@ -186,6 +212,13 @@ button:disabled {
 .busy:not(:empty) {
     font-variant-numeric: tabular-nums;
     margin-top: 12px;
+}
+
+.busy strong {
+    color: var(--ink);
+    display: block;
+    font-size: 1.25rem;
+    font-weight: 600;
 }
 
 /* Generate */
@@ -245,6 +278,36 @@ button:disabled {
     height: auto;
     image-rendering: pixelated;
     width: 100%;
+}
+
+.images.enhanced {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+    row-gap: 24px;
+}
+
+.images.enhanced img {
+    image-rendering: auto;
+}
+
+.download {
+    align-items: center;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    color: inherit;
+    display: flex;
+    font-weight: 600;
+    justify-content: center;
+    margin-top: 8px;
+    min-height: 44px;
+    text-decoration: none;
+}
+
+.download:hover {
+    border-color: var(--ink);
+}
+
+.output-head h3 {
+    font-size: 1rem;
 }
 
 .quality {

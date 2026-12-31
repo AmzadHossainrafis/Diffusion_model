@@ -7,12 +7,14 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
-from flask import Flask, render_template, request
+from flask import Flask, jsonify, render_template, request
 from Diffusion.pipeline.prediction_pipline import PredictionPipeline
 from Diffusion.utils.logger import logger
 from Diffusion.utils.paths import CONFIG_PATH, resolve_path
 from Diffusion.utils.quality import MAX_NOISE, MIN_CONTRAST, MIN_VARIETY, assess
 from Diffusion.utils.utils import read_config, save_images
+from Diffusion.components.colour_offset import remove_colour_offset
+from Diffusion.components.enhance import choose_enhancer, download_enhancer, enhance
 from Diffusion.components.models import *
 
 
@@ -38,14 +40,73 @@ STEP_CHOICES = {
     "ddpm": ("999 (original method, slowest)", {"sampler": "ddpm"}),
 }
 DEFAULT_STEPS = "100"
+CHECK_STEPS = "25"
 MAX_IMAGES = 10
 MAX_SEED = 2**32 - 1
 
 app = Flask(__name__)
 # One generation at a time: the random seed is shared by the whole process.
 generate_lock = threading.Lock()
+download_lock = threading.Lock()
 # Model name -> result of its last check
 last_checks = {}
+# Id sent by the page -> the Job it is waiting for
+jobs = {}
+# Seconds to enhance one image: a guess until this computer has done it once
+enhance_seconds = {"GFPGAN": 8.0, "Real-ESRGAN": 3.0} if DEVICE == "cpu" else {}
+
+
+class Job:
+    """Times the parts of one request, so that the page can show the time remaining."""
+
+    def __init__(self, loads, steps, images=0, enhancer=None):
+        """`images` is the number of images to enhance afterwards."""
+        self.left = {"load": loads, "step": steps, "enhance": images}
+        self.done = {"load": 0, "step": 0, "enhance": 0}
+        self.average = {  # seconds
+            "load": 0.0,
+            "step": 0.0,
+            "enhance": enhance_seconds.get(enhancer, 0.0),
+        }
+        self.download = ""
+        self.download_left = 0.0  # seconds
+        self.begin("load")
+
+    def begin(self, part):
+        self.part = part
+        self.since = time.perf_counter()
+
+    def finish(self, part):
+        """Records that one model was loaded or one step was calculated."""
+        now = time.perf_counter()
+        seconds = now - self.since
+        # The first step is slower than the rest, so the second one replaces it. After that,
+        # recent steps count most, because the computer may become busier or less busy.
+        weight = 1 if self.done[part] < 2 else 0.2
+        self.average[part] += weight * (seconds - self.average[part])
+        self.since = now
+        self.done[part] += 1
+        self.left[part] -= 1
+
+    def remaining(self):
+        """Returns the estimated seconds remaining, or None before two steps are done."""
+        if self.done["step"] < 2:
+            return None
+        total = sum(self.average[part] * self.left[part] for part in self.left)
+        # Part of what is being worked on now has already passed.
+        passed = time.perf_counter() - self.since
+        return self.download_left + max(0.0, total - min(passed, self.average[self.part]))
+
+    def detail(self):
+        """Describes what is being worked on, or "" before two steps are done."""
+        if self.download:
+            return self.download
+        if self.part == "enhance":
+            total = self.done["enhance"] + self.left["enhance"]
+            return f"Enhancing image {min(self.done['enhance'] + 1, total)} of {total}"
+        if self.done["step"] < 2:
+            return ""
+        return f"Step {self.done['step']} of {self.done['step'] + self.left['step']}"
 
 
 def find_models():
@@ -64,7 +125,7 @@ def find_models():
     }
 
 
-@lru_cache(maxsize=5)
+@lru_cache(maxsize=8)
 def load_model(path, modified):
     """Loads a model once. `modified` makes a retrained file load again."""
     model = UNet(device=DEVICE).to(DEVICE)
@@ -78,6 +139,9 @@ def load_model(path, modified):
         raise ValueError("the file does not match this project's U-Net") from e
     if not all(p.isfinite().all() for p in model.parameters()):
         raise ValueError("the weights contain invalid numbers")
+    offset = remove_colour_offset(model, pipeline.alpha_hat, pipeline.img_size)
+    if offset.any():
+        logger.info(f"Removed a colour offset of {offset.tolist()} from {path}")
     return model
 
 
@@ -87,16 +151,30 @@ def to_data_url(image):
     return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
-def generate(model, n, steps, seed):
+def count_steps(steps):
+    """Returns how many times the model runs for a choice in the Steps menu."""
+    return STEP_CHOICES[steps][1].get("sample_steps", pipeline.noise_steps - 1)
+
+
+def generate(model, n, steps, seed, job=None):
     """Generates images and returns everything the page shows about them."""
+    job = job or Job(loads=1, steps=count_steps(steps))
+    job.begin("load")
     network = load_model(model["path"], model["modified"])
+    job.finish("load")
     with generate_lock:
-        start = time.perf_counter()
-        torch.manual_seed(seed)
-        images = pipeline.result(network, n, **STEP_CHOICES[steps][1]).cpu()
-        seconds = time.perf_counter() - start
+        job.begin("step")
+        hook = network.register_forward_hook(lambda *_: job.finish("step"))
+        try:
+            start = time.perf_counter()
+            torch.manual_seed(seed)
+            images = pipeline.result(network, n, **STEP_CHOICES[steps][1]).cpu()
+            seconds = time.perf_counter() - start
+        finally:
+            hook.remove()
     return {
         "label": model["label"],
+        "pixels": images,
         "images": [to_data_url(image) for image in images],
         "quality": assess(images),
         "steps": STEP_CHOICES[steps][0],
@@ -105,12 +183,47 @@ def generate(model, n, steps, seed):
     }
 
 
-def check_model(model):
+def prepare_enhancer(name, job):
+    """Downloads the enhancer the first time it is used."""
+
+    start = time.perf_counter()
+
+    def report(done, total):
+        job.download = f"Downloading {name}, only this once: {done >> 20} of {total >> 20} MB"
+        job.download_left = (time.perf_counter() - start) * max(0, total - done) / done
+
+    with download_lock:
+        try:
+            download_enhancer(name, report)
+        finally:
+            job.download, job.download_left = "", 0.0
+
+
+def enhance_images(images, name, job):
+    """Enhances the images and returns everything the page shows about them."""
+    enhanced = []
+    with generate_lock:
+        start = time.perf_counter()
+        job.begin("enhance")
+        for image in images:
+            enhanced.append(enhance(image, name, DEVICE))
+            job.finish("enhance")
+        seconds = time.perf_counter() - start
+    enhance_seconds[name] = job.average["enhance"]
+    return {
+        "name": name,
+        "images": [to_data_url(image) for image in enhanced],
+        "size": enhanced[0].shape[-1],
+        "seconds": seconds,
+    }
+
+
+def check_model(model, job=None):
     """Loads a model and generates two quick images to see whether it works."""
     if model["modified"] is None:
         return {"ok": False, "message": "File is missing"}
     try:
-        result = generate(model, n=2, steps="25", seed=0)
+        result = generate(model, n=2, steps=CHECK_STEPS, seed=0, job=job)
     except Exception as e:
         logger.exception(f"Check failed for {model['path']}")
         reason = str(e).strip().splitlines()[0][:150] if str(e).strip() else type(e).__name__
@@ -130,7 +243,13 @@ def render_page(**context):
         for name, check in last_checks.items()
         if name in models and check["modified"] == models[name]["modified"]
     }
-    form = {"model": DEFAULT_MODEL, "number": 4, "steps": DEFAULT_STEPS, "seed": ""}
+    form = {
+        "model": DEFAULT_MODEL,
+        "number": 4,
+        "steps": DEFAULT_STEPS,
+        "seed": "",
+        "enhance": "",
+    }
     form.update({k: v for k, v in request.form.items() if k in form})
     return render_template(
         "index.html",
@@ -153,7 +272,8 @@ def hello_world():
 
 @app.route("/predict", methods=["POST"])
 def predict():
-    model = find_models().get(request.form.get("model"))
+    name = request.form.get("model")
+    model = find_models().get(name)
     if model is None:
         return render_page(error="Select an image type."), 400
 
@@ -176,12 +296,28 @@ def predict():
         error = f"The {model['label']} model is not installed: {model['path'].name} is missing."
         return render_page(error=error), 503
 
+    enhancer = choose_enhancer(name) if request.form.get("enhance") else None
+    job_id = request.form.get("job")
+    jobs[job_id] = job = Job(1, count_steps(steps), n if enhancer else 0, enhancer)
     try:
-        result = generate(model, n, steps, seed)
+        result = generate(model, n, steps, seed, job)
+        if enhancer:
+            # The original images are still worth showing if this fails.
+            try:
+                prepare_enhancer(enhancer, job)
+                result["enhanced"] = enhance_images(result["pixels"], enhancer, job)
+            except Exception as e:
+                logger.exception(f"Could not enhance images with {enhancer}")
+                reason = "Install it with: pip install spandrel" if isinstance(
+                    e, ImportError
+                ) else "See the server log."
+                result["enhance_error"] = f"{enhancer} could not enhance the images. {reason}"
     except Exception:
         logger.exception(f"Could not generate images with {model['path']}")
         error = f"The {model['label']} model could not generate images. See the server log."
         return render_page(error=error), 500
+    finally:
+        jobs.pop(job_id, None)
     return render_page(result=result)
 
 
@@ -191,12 +327,30 @@ def check():
     wanted = request.form.get("check")
     if wanted != "all" and wanted not in models:
         return render_page(check_error="Select a model to check."), 400
-    for name in models if wanted == "all" else [wanted]:
-        last_checks[name] = {
-            **check_model(models[name]),
-            "modified": models[name]["modified"],
-        }
+    names = list(models) if wanted == "all" else [wanted]
+    job_id = request.form.get("job")
+    jobs[job_id] = job = Job(loads=0, steps=0)
+    try:
+        for i, name in enumerate(names):
+            # Counted again for each model, because a missing or broken one is skipped.
+            left = sum(models[other]["modified"] is not None for other in names[i:])
+            job.left = {"load": left, "step": left * count_steps(CHECK_STEPS)}
+            last_checks[name] = {
+                **check_model(models[name], job),
+                "modified": models[name]["modified"],
+            }
+    finally:
+        jobs.pop(job_id, None)
     return render_page()
+
+
+@app.route("/progress/<job_id>")
+def progress(job_id):
+    """Tells the page how far its request is. Empty if it hasn't started or is finished."""
+    job = jobs.get(job_id)
+    if job is None:
+        return jsonify({})
+    return jsonify(detail=job.detail(), remaining=job.remaining())
 
 
 if __name__ == "__main__":

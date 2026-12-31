@@ -8,4 +8,5 @@ PyYAML
 python-multipart
 matplotlib
 tqdm
+spandrel
 -e .

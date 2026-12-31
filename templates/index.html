@@ -52,8 +52,13 @@
             <label for="seed">Seed</label>
             <input type="number" id="seed" name="seed" min="0" max="{{ max_seed }}" value="{{ form.seed }}" placeholder="Random">
 
+            <label class="option">
+                <input type="checkbox" name="enhance" value="1"{% if form.enhance %} checked{% endif %}>
+                <span>Enhance<small>Larger and sharper, with detail added by a second AI model</small></span>
+            </label>
+
             <button type="submit" class="primary">Generate</button>
-            <p class="busy" role="status"></p>
+            <p class="busy" role="timer"></p>
         </form>
 
         <div class="output">
@@ -64,13 +69,31 @@
                 <h2>{{ result.label }}</h2>
                 <p>{{ "%.1f"|format(result.seconds) }} seconds. Steps: {{ result.steps }}. Seed: {{ result.seed }}.</p>
             </div>
+            {% if result.enhance_error %}
+            <p class="bad" role="alert">{{ result.enhance_error }}</p>
+            {% endif %}
+            {% if result.enhanced %}
+            <div class="output-head">
+                <h3>Enhanced with {{ result.enhanced.name }}</h3>
+                <p>{{ result.enhanced.size }}×{{ result.enhanced.size }} pixels, {{ "%.1f"|format(result.enhanced.seconds) }} seconds</p>
+            </div>
+            <div class="images enhanced">
+            {% for image in result.enhanced.images %}
+                <figure>
+                    <img src="{{ image }}" alt="{{ result.label }}, enhanced image {{ loop.index }}">
+                    <a class="download" download="{{ result.label|lower|replace(' ', '-') }}-seed-{{ result.seed }}-enhanced-{{ loop.index }}.png" aria-label="Download enhanced image {{ loop.index }}">Download</a>
+                </figure>
+            {% endfor %}
+            </div>
+            <h3>Original</h3>
+            {% endif %}
             <div class="images">
             {% for image in result.images %}
                 <img src="{{ image }}" alt="{{ result.label }}, image {{ loop.index }}">
             {% endfor %}
             </div>
             {{ quality_list(result.quality) }}
-            <p class="hint">These readings catch broken output: noise above {{ limits.noise }}, contrast below {{ limits.contrast }} or variety below {{ limits.variety }}. Judge by eye whether the pictures look right. To get the same images again, use the same seed, steps and number of images.</p>
+            <p class="hint">{% if result.enhanced %}The readings are for the original images, because the enhanced ones contain detail that your model did not make. They{% else %}These readings{% endif %} catch broken output: noise above {{ limits.noise }}, contrast below {{ limits.contrast }} or variety below {{ limits.variety }}. Judge by eye whether the pictures look right. To get the same images again, use the same seed, steps and number of images.</p>
         {% else %}
             <p class="empty">Your images will appear here.</p>
         {% endif %}
@@ -86,7 +109,7 @@
                 </div>
                 <button type="submit" name="check" value="all">Check all models</button>
             </div>
-            <p class="busy" role="status"></p>
+            <p class="busy" role="timer"></p>
             {% if check_error %}
             <p class="bad" role="alert">{{ check_error }}</p>
             {% endif %}
@@ -175,16 +198,64 @@ function showNoise(count) {
     }
 }
 
+function formatTime(seconds) {
+    seconds = Math.max(1, Math.round(seconds));
+    var minutes = Math.floor(seconds / 60);
+    return (minutes ? minutes + " min " : "") + (seconds % 60) + " s";
+}
+
+// Count down in the form until the page reloads. The server says how long is left, and the
+// page counts the seconds in between.
+function showTimeLeft(form, job) {
+    var status = form.querySelector(".busy");
+    var time = document.createElement("strong");
+    var detail = document.createElement("span");
+    status.replaceChildren(time, detail);
+    var start = Date.now();
+    var end = null;  // when the work should be finished
+    var note = "";  // what the server is working on
+
+    function draw() {
+        if (end === null) {
+            time.textContent = form.dataset.busy + "…";
+            detail.textContent = note || formatTime((Date.now() - start) / 1000) + " so far";
+        } else if (end - Date.now() < 1000) {
+            time.textContent = "Almost done…";
+        } else {
+            time.textContent = "About " + formatTime((end - Date.now()) / 1000) + " left";
+        }
+    }
+    function ask() {
+        fetch("/progress/" + job).then(function (response) {
+            return response.json();
+        }).then(function (progress) {
+            note = progress.detail || "";
+            if (note) { detail.textContent = note; }
+            if (typeof progress.remaining !== "number") { return; }
+            var estimate = Date.now() + progress.remaining * 1000;
+            // Move gradually to the new estimate, so that the countdown doesn't jump.
+            end = end === null ? estimate : end + (estimate - end) * 0.6;
+        }).catch(function () {});  // keep counting if one answer is lost
+    }
+    draw();
+    setInterval(draw, 1000);
+    setInterval(ask, 2000);
+}
+
+// The page already contains the images, so each download link reuses the one above it.
+document.querySelectorAll(".download").forEach(function (link) {
+    link.href = link.parentNode.querySelector("img").src;
+});
+
 // Show progress while the server works, and block a second click.
 document.querySelectorAll("form[data-busy]").forEach(function (form) {
     form.addEventListener("submit", function () {
-        var status = form.querySelector(".busy");
-        var start = Date.now();
-        function update() {
-            status.textContent = form.dataset.busy + "… " + Math.round((Date.now() - start) / 1000) + "s";
-        }
-        update();
-        setInterval(update, 1000);
+        var job = document.createElement("input");
+        job.type = "hidden";
+        job.name = "job";
+        job.value = Date.now().toString(36) + Math.random().toString(36).slice(2);
+        form.appendChild(job);
+        showTimeLeft(form, job.value);
         if (form.elements.number) { showNoise(Number(form.elements.number.value)); }
         // Wait until the browser has read the clicked button's value.
         setTimeout(function () {

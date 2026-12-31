@@ -20,6 +20,7 @@ The banner is real output: the flower model turning random noise (t=999) into a 
 
 | Model | Generated images |
 |---|---|
+| Realistic faces (FFHQ) | ![Generated realistic faces](static/result_ffhq.png) |
 | Anime faces | ![Generated anime faces](static/result_1.jpeg) |
 | Human faces | ![Generated human faces](static/result_6.jpg) |
 | Flowers | ![Generated flowers](static/result_10.jpg) |
@@ -33,7 +34,7 @@ You need Python 3.10 or newer.
    ```bash
    git clone https://github.com/AmzadHossainrafis/Diffusion_model.git
    cd Diffusion_model
-   conda create --name diffusion python=3.10 -y
+   conda create --name diffusion python=3.12 -y
    conda activate diffusion
    ```
 
@@ -41,6 +42,12 @@ You need Python 3.10 or newer.
 
    ```bash
    pip install -r requirements.txt
+   ```
+
+   Without a GPU, run this before the command above to get the much smaller CPU version:
+
+   ```bash
+   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
    ```
 
 3. **Download the pre-trained weights** from [Google Drive](https://drive.google.com/drive/folders/11Ej5R4HSvo1naScvmAoTaf80FgpEl36d?usp=sharing) and put the `.pt` files in `artifacts/model_ckpt/`.
@@ -62,10 +69,14 @@ docker run -p 5000:5000 diffusion-model
 
 ## Web app
 
-<img src="static/web_app.png" alt="The web app, showing four generated flowers and the check results of five models" width="800">
+<img src="static/web_app.png" alt="The web app, showing four faces from the FFHQ model enhanced with GFPGAN, each with a download button, and the 64×64 originals below them" width="800">
 
-- **Generate images:** choose the image type, number of images, steps and seed. The same seed and settings give the same images again.
+- **Generate images:** choose the image type, number of images, steps and seed. The same seed and settings give the same images again. A countdown shows the time left.
+- **Enhance them:** tick **Enhance** to get a larger, sharper copy of each image, shown above the originals. **Download** saves it as a full-size PNG. Photos of faces go through [GFPGAN](https://github.com/TencentARC/GFPGAN) (512×512) and everything else through [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (256×256). The weights (349 MB and 67 MB) download the first time you use each one.
 - **Check your models:** loads each model and generates two test images. Every checkpoint in `artifacts/model_ckpt/` is listed, including ones you train yourself.
+- **Any screen:** the page adapts to phones and follows your light or dark mode setting.
+
+Enhanced images contain detail invented by the second model, so judge your own model by the originals.
 
 Three readings flag broken output:
 
@@ -83,6 +94,7 @@ Run this from inside the project folder:
 
 ```python
 import torch
+from Diffusion.components.colour_offset import remove_colour_offset
 from Diffusion.components.models import UNet
 from Diffusion.pipeline.prediction_pipline import PredictionPipeline
 from Diffusion.utils.utils import save_images
@@ -92,6 +104,7 @@ model = UNet(device=device).to(device)
 model.load_state_dict(torch.load("artifacts/model_ckpt/flower.pt", map_location=device))
 
 pipeline = PredictionPipeline(device=device)
+remove_colour_offset(model, pipeline.alpha_hat)          # stops some models tinting images
 images = pipeline.result(model, 4)                       # DDIM, 100 steps
 # images = pipeline.result(model, 4, sample_steps=50)    # faster, less varied
 # images = pipeline.result(model, 4, sampler="ddpm")     # original method, 999 steps
@@ -127,6 +140,26 @@ save_images(images, "flowers.png")
 
 All images are resized and loaded into memory first, which takes about 1.2 GB per 100,000 images. The model is then saved to `artifacts/model_ckpt/` every 2,000 steps and appears in the web app. Run the same command again to continue after an interruption.
 
+### Example: the FFHQ face model
+
+The default settings are the ones used to train the realistic face model above on 70,000 photos from [FFHQ](https://github.com/NVlabs/ffhq-dataset) (non-commercial use only). To train it yourself, download a [64×64 copy](https://huggingface.co/datasets/Dmini/FFHQ-64x64) and start training:
+
+```bash
+mkdir -p dataset/images
+wget https://huggingface.co/datasets/Dmini/FFHQ-64x64/resolve/main/ffhq-64x64.zip
+unzip -q ffhq-64x64.zip -d dataset/images/ffhq
+python src/Diffusion/pipeline/train_pipeline.py
+```
+
+| | |
+|---|---|
+| Training length | 500,000 steps (457 epochs) |
+| GPU | One RTX 4080 Super, using about 3.6 GB of its memory |
+| Speed | 10.8 steps per second (about 690 images per second) |
+| Time | 13 hours |
+
+### Small datasets
+
 With fewer than about 5,000 images, a diffusion model can start [copying its training images](https://arxiv.org/abs/2310.02664), so compare your results with the originals.
 
 ## Performance
@@ -152,6 +185,8 @@ Measured on a CPU with 4 threads. Times per image are calculated from the time o
 | [models.py](src/Diffusion/components/models.py), [custom.py](src/Diffusion/components/custom.py) | U-Net, attention blocks and weight averaging |
 | [noise_sheduler.py](src/Diffusion/components/noise_sheduler.py) | Noise schedule and DDPM sampling |
 | [ddim.py](src/Diffusion/components/ddim.py) | DDIM sampling |
+| [colour_offset.py](src/Diffusion/components/colour_offset.py) | Stops a model from tinting its images |
+| [enhance.py](src/Diffusion/components/enhance.py) | Enlarges images with GFPGAN or Real-ESRGAN |
 | [trainer.py](src/Diffusion/components/trainer.py) | Training loop, checkpoints and resume |
 | [quality.py](src/Diffusion/utils/quality.py) | Noise, contrast and variety readings |
 | [app.py](app.py) | Web app |
@@ -173,6 +208,8 @@ Measured on a CPU with 4 threads. Times per image are calculated from the time o
 | [Elucidating the Design Space of Diffusion-Based Generative Models](https://arxiv.org/abs/2206.00364), Karras et al., 2022 | Dropout values and gradual EMA start |
 | [Efficient Diffusion Training via Min-SNR Weighting Strategy](https://arxiv.org/abs/2303.09556), Hang et al., 2023 | Length of the learning rate warmup |
 | [Fast Noise Variance Estimation](https://doi.org/10.1006/cviu.1996.0060), Immerkær, 1996 | Noise reading in the web app |
+| [Real-ESRGAN](https://arxiv.org/abs/2107.10833), Wang et al., 2021 | Enhancing images in the web app |
+| [Towards Real-World Blind Face Restoration with Generative Facial Prior](https://arxiv.org/abs/2101.04061), Wang et al., 2021 | Enhancing faces in the web app |
 
 ### Ideas to try next
 
@@ -186,6 +223,8 @@ Measured on a CPU with 4 threads. Times per image are calculated from the time o
 ## Acknowledgements
 
 The original U-Net and training code closely follow [dome272/Diffusion-Models-pytorch](https://github.com/dome272/Diffusion-Models-pytorch) (Apache 2.0).
+
+The web app can enhance images with the pre-trained weights of [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (BSD 3-Clause) and [GFPGAN](https://github.com/TencentARC/GFPGAN) (Apache 2.0, but some parts allow non-commercial use only), loaded with [spandrel](https://github.com/chaiNNer-org/spandrel) (MIT).
 
 ## Contributing
 
