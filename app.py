@@ -37,14 +37,14 @@ MAX_RECENT = 6
 
 # Form value -> (label, arguments for pipeline.result)
 STEP_CHOICES = {
-    "25": ("25 (quick preview)", {"sample_steps": 25}),
-    "50": ("50", {"sample_steps": 50}),
-    "100": ("100 (standard)", {"sample_steps": 100}),
-    "250": ("250", {"sample_steps": 250}),
+    "20": ("20 (fast)", {"sampler": "dpm", "sample_steps": 20}),
+    "50": ("50 (DDIM)", {"sample_steps": 50}),
+    "100": ("100 (DDIM)", {"sample_steps": 100}),
+    "250": ("250 (DDIM)", {"sample_steps": 250}),
     "ddpm": ("999 (original method, slowest)", {"sampler": "ddpm"}),
 }
-DEFAULT_STEPS = "100"
-CHECK_STEPS = "25"
+DEFAULT_STEPS = "20"
+CHECK_STEPS = "20"
 MAX_IMAGES = 10
 MAX_SEED = 2**32 - 1
 

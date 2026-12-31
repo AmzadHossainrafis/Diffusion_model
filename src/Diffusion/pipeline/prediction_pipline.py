@@ -6,6 +6,7 @@ from Diffusion.utils.exception import CustomException
 from Diffusion.utils.paths import CONFIG_PATH, resolve_path
 from Diffusion.utils.utils import read_config
 from Diffusion.components.ddim import ddim_sample
+from Diffusion.components.dpm_solver import dpm_solver_sample
 
 image_size = read_config(CONFIG_PATH)["Transform_config"]["image_size"]
 
@@ -35,10 +36,11 @@ class PredictionPipeline:
         """
         Generates n images.
 
-        sampler: "ddim" (fast) or "ddpm" (one model call per noise step).
-        sample_steps: number of DDIM steps, 100 by default. Ignored by "ddpm".
+        sampler: "dpm" (fastest), "ddim" or "ddpm" (one model call per noise step).
+        sample_steps: number of steps, by default 20 for "dpm" and 100 for "ddim".
+            Ignored by "ddpm".
         """
-        if sampler not in ("ddim", "ddpm"):
+        if sampler not in ("dpm", "ddim", "ddpm"):
             raise ValueError(f"Unknown sampler: {sampler}")
         # clear cache
         # torch.cuda.empty_cache()
@@ -49,7 +51,9 @@ class PredictionPipeline:
         try:
             with torch.no_grad():
                 x = torch.randn((n, 3, self.img_size, self.img_size)).to(self.device)
-                if sampler == "ddim":
+                if sampler == "dpm":
+                    x = dpm_solver_sample(model, x, self.alpha_hat, sample_steps)
+                elif sampler == "ddim":
                     x = ddim_sample(model, x, self.alpha_hat, sample_steps)
                 else:
                     for i in tqdm(reversed(range(1, self.noise_steps)), position=0):

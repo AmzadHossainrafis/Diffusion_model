@@ -10,7 +10,7 @@ The banner is real output: the flower model turning random noise (t=999) into a 
 
 ## Features
 
-- **Fast sampling.** DDIM generates an image in 100 model calls instead of 999. The original DDPM sampler is still available.
+- **Fast sampling.** DPM-Solver++ generates an image in 20 model calls instead of 999. DDIM and the original DDPM sampler are still available.
 - **Memory-efficient training.** Attention uses PyTorch's optimized implementation, so training needs about a fifth of the memory per image.
 - **Modern training loop.** Mixed precision, `torch.compile`, learning rate warmup, averaged (EMA) weights, dropout and exact resume.
 - **Web app.** Generate images, compare settings, and check that each model works.
@@ -83,7 +83,7 @@ docker build -t diffusion-model .
 
 <img src="static/web_app.png" alt="The web app, showing four faces from the FFHQ model enhanced with GFPGAN, each with a download button, and the 64×64 originals below them" width="800">
 
-- **Generate images:** choose the image type, number of images, steps and seed. The same seed and settings give the same images again. A countdown shows the time left.
+- **Generate images:** choose the image type, number of images, steps and seed. The same seed and settings give the same images again. 20 steps is the fast default; the other choices use older, slower methods. A countdown shows the time left.
 - **Enhance them:** tick **Enhance** to get a larger, sharper copy of each image, shown above the originals. **Download** saves it as a full-size PNG. Photos of faces go through [GFPGAN](https://github.com/TencentARC/GFPGAN) (512×512) and everything else through [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (256×256). The weights (349 MB and 67 MB) download the first time you use each one.
 - **Check your models:** loads each model and generates two test images. Every checkpoint in `artifacts/model_ckpt/` is listed, including ones you train yourself.
 - **Recently generated:** the last 6 images stay on the page, also after a restart. They are kept in `artifacts/recent/`.
@@ -118,8 +118,8 @@ model.load_state_dict(torch.load("artifacts/model_ckpt/flower.pt", map_location=
 
 pipeline = PredictionPipeline(device=device)
 remove_colour_offset(model, pipeline.alpha_hat)          # stops some models tinting images
-images = pipeline.result(model, 4)                       # DDIM, 100 steps
-# images = pipeline.result(model, 4, sample_steps=50)    # faster, less varied
+images = pipeline.result(model, 4, sampler="dpm")        # DPM-Solver++, 20 steps
+# images = pipeline.result(model, 4, sampler="ddim")     # DDIM, 100 steps
 # images = pipeline.result(model, 4, sampler="ddpm")     # original method, 999 steps
 save_images(images, "flowers.png")
 ```
@@ -181,8 +181,8 @@ The current code compared with the first version of this project, using the same
 
 | | First version | Now |
 |---|---|---|
-| Model calls per image | 999 | 100 |
-| Time per image | about 828 s | about 73 s |
+| Model calls per image | 999 | 20 |
+| Time per image | about 828 s | about 15 s |
 | Training memory per image | 361 MB | 77 MB |
 
 Measured on a CPU with 4 threads. Times per image are calculated from the time of one model call. A GPU is much faster.
@@ -197,6 +197,7 @@ Measured on a CPU with 4 threads. Times per image are calculated from the time o
 |---|---|
 | [models.py](src/Diffusion/components/models.py), [custom.py](src/Diffusion/components/custom.py) | U-Net, attention blocks and weight averaging |
 | [noise_sheduler.py](src/Diffusion/components/noise_sheduler.py) | Noise schedule and DDPM sampling |
+| [dpm_solver.py](src/Diffusion/components/dpm_solver.py) | DPM-Solver++ sampling, the fastest method |
 | [ddim.py](src/Diffusion/components/ddim.py) | DDIM sampling |
 | [colour_offset.py](src/Diffusion/components/colour_offset.py) | Stops a model from tinting its images |
 | [enhance.py](src/Diffusion/components/enhance.py) | Enlarges images with GFPGAN or Real-ESRGAN |
@@ -212,6 +213,7 @@ Measured on a CPU with 4 threads. Times per image are calculated from the time o
 |---|---|
 | [Denoising Diffusion Probabilistic Models](https://arxiv.org/abs/2006.11239), Ho et al., 2020 | Training objective, linear noise schedule, original sampler, learning rate and EMA decay |
 | [Denoising Diffusion Implicit Models](https://arxiv.org/abs/2010.02502), Song et al., 2020 | Fast sampling |
+| [DPM-Solver++](https://arxiv.org/abs/2211.01095), Lu et al., 2022 | Faster sampling, the default in the web app |
 | [U-Net](https://arxiv.org/abs/1505.04597), Ronneberger et al., 2015 | Network structure |
 | [Attention Is All You Need](https://arxiv.org/abs/1706.03762), Vaswani et al., 2017 | Self-attention and timestep encoding |
 | [Group Normalization](https://arxiv.org/abs/1803.08494), Wu and He, 2018 | Normalization layers |
