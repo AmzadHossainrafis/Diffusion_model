@@ -285,7 +285,8 @@ button:disabled {
     row-gap: 24px;
 }
 
-.images.enhanced img {
+.images.enhanced img,
+.images .smooth {
     image-rendering: auto;
 }
 
@@ -408,18 +409,34 @@ button:disabled {
     font-size: 1rem;
 }
 
-/* Examples and introduction */
-/* The columns match the shapes of the two kinds of strip, so each row has one height. */
-.examples {
-    display: grid;
-    gap: 12px;
-    grid-template-columns: 664fr 928fr;
+/* Recently generated and introduction */
+#recent .images {
     margin-top: 20px;
+    row-gap: 20px;
 }
 
-.examples img {
+#recent > p {
+    color: var(--muted);
+    margin-top: 12px;
+}
+
+#recent a {
     border-radius: 8px;
-    width: 100%;
+    display: block;
+}
+
+figcaption {
+    font-size: 0.9rem;
+    font-weight: 500;
+    line-height: 1.4;
+    margin-top: 8px;
+    overflow-wrap: anywhere;
+}
+
+figcaption span {
+    color: var(--muted);
+    display: block;
+    font-weight: 400;
 }
 
 #intro p {
@@ -443,10 +460,6 @@ button:disabled {
 
     .output {
         min-height: 240px;
-    }
-
-    .examples {
-        grid-template-columns: minmax(0, 1fr);
     }
 
     .images {

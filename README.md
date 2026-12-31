@@ -74,6 +74,7 @@ docker run -p 5000:5000 diffusion-model
 - **Generate images:** choose the image type, number of images, steps and seed. The same seed and settings give the same images again. A countdown shows the time left.
 - **Enhance them:** tick **Enhance** to get a larger, sharper copy of each image, shown above the originals. **Download** saves it as a full-size PNG. Photos of faces go through [GFPGAN](https://github.com/TencentARC/GFPGAN) (512×512) and everything else through [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (256×256). The weights (349 MB and 67 MB) download the first time you use each one.
 - **Check your models:** loads each model and generates two test images. Every checkpoint in `artifacts/model_ckpt/` is listed, including ones you train yourself.
+- **Recently generated:** the last 6 images stay on the page, also after a restart. They are kept in `artifacts/recent/`.
 - **Any screen:** the page adapts to phones and follows your light or dark mode setting.
 
 Enhanced images contain detail invented by the second model, so judge your own model by the originals.

@@ -4,3 +4,5 @@ dataset
 fig
 logs
 artifacts/model_ckpt/*_state.pt
+artifacts/recent
+artifacts/vast

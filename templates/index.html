@@ -146,16 +146,21 @@
         </form>
     </section>
 
-    <section>
-        <h2>Examples</h2>
-        <div class="examples">
-            <img src="static/result_1.jpeg" alt="Generated anime faces">
-            <img src="static/result_6.jpg" alt="Generated human faces">
-            <img src="static/result.jpeg" alt="Generated anime faces">
-            <img src="static/result_8.jpg" alt="Generated human faces">
-            <img src="static/result_2.jpeg" alt="Generated anime faces">
-            <img src="static/result_10.jpg" alt="Generated flowers">
+    <section id="recent">
+        <h2>Recently generated</h2>
+        {% if recent %}
+        <div class="images">
+        {% for image in recent %}
+            {% set url = url_for('recent_image', name=image.file) %}
+            <figure>
+                <a href="{{ url }}" target="_blank"><img src="{{ url }}"{% if image.enhanced %} class="smooth"{% endif %} alt="{{ image.label }}, seed {{ image.seed }}, opens at full size"></a>
+                <figcaption>{{ image.label }}<span>Seed {{ image.seed }}{% if image.enhanced %}, enhanced{% endif %}</span></figcaption>
+            </figure>
+        {% endfor %}
         </div>
+        {% else %}
+        <p>The last {{ max_recent }} images you generate will appear here.</p>
+        {% endif %}
     </section>
 
     <section id="intro">

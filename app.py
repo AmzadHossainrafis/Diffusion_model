@@ -7,7 +7,7 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, send_from_directory
 from Diffusion.pipeline.prediction_pipline import PredictionPipeline
 from Diffusion.utils.logger import logger
 from Diffusion.utils.paths import CONFIG_PATH, resolve_path
@@ -30,6 +30,10 @@ MODEL_LABELS = {
     "flower": "Flowers",
 }
 DEFAULT_MODEL = "anime_face_ckpt"
+
+# The newest generated images are kept in this folder, so they survive a restart.
+RECENT_DIR = Path(resolve_path("artifacts/recent"))
+MAX_RECENT = 6
 
 # Form value -> (label, arguments for pipeline.result)
 STEP_CHOICES = {
@@ -109,13 +113,17 @@ class Job:
         return f"Step {self.done['step']} of {self.done['step'] + self.left['step']}"
 
 
+def model_label(name):
+    return MODEL_LABELS.get(name, name.replace("_", " ").strip().capitalize())
+
+
 def find_models():
     """Returns the available models as {name: {"label", "path", "modified"}}."""
     found = {p.stem: p for p in sorted(MODEL_DIR.glob("*.pt"))}
     names = [*MODEL_LABELS, *(name for name in found if name not in MODEL_LABELS)]
     return {
         name: {
-            "label": MODEL_LABELS.get(name, name.replace("_", " ").strip().capitalize()),
+            "label": model_label(name),
             "path": MODEL_DIR / f"{name}.pt",
             # None if the file is missing
             "modified": found[name].stat().st_mtime if name in found else None,
@@ -212,10 +220,44 @@ def enhance_images(images, name, job):
     enhance_seconds[name] = job.average["enhance"]
     return {
         "name": name,
+        "pixels": enhanced,
         "images": [to_data_url(image) for image in enhanced],
         "size": enhanced[0].shape[-1],
         "seconds": seconds,
     }
+
+
+def recent_files():
+    """Returns the files written by save_recent, newest first."""
+    return sorted(RECENT_DIR.glob("[0-9]*-*-*-[01]-*.png"), reverse=True)
+
+
+def save_recent(images, model_name, seed, enhanced):
+    """Saves the newest images for the page and deletes the ones they push out."""
+    RECENT_DIR.mkdir(parents=True, exist_ok=True)
+    now = time.time_ns()
+    for i, image in enumerate(images[:MAX_RECENT]):
+        # The names sort by age. Counting down keeps the images of one batch in order.
+        name = f"{now}-{MAX_RECENT - i}-{seed}-{enhanced:d}-{model_name}.png"
+        save_images(image[None], RECENT_DIR / name, padding=0)
+    for old in recent_files()[MAX_RECENT:]:
+        old.unlink(missing_ok=True)
+
+
+def find_recent():
+    """Returns the newest images, newest first."""
+    recent = []
+    for path in recent_files()[:MAX_RECENT]:
+        _, _, seed, enhanced, model_name = path.stem.split("-", 4)
+        recent.append(
+            {
+                "file": path.name,
+                "label": model_label(model_name),
+                "seed": seed,
+                "enhanced": enhanced == "1",
+            }
+        )
+    return recent
 
 
 def check_model(model, job=None):
@@ -255,6 +297,8 @@ def render_page(**context):
         "index.html",
         models=models,
         checks=checks,
+        recent=find_recent(),
+        max_recent=MAX_RECENT,
         form=form,
         step_choices={value: label for value, (label, _) in STEP_CHOICES.items()},
         max_images=MAX_IMAGES,
@@ -312,6 +356,11 @@ def predict():
                     e, ImportError
                 ) else "See the server log."
                 result["enhance_error"] = f"{enhancer} could not enhance the images. {reason}"
+        try:
+            best = result.get("enhanced", result)["pixels"]
+            save_recent(best, name, seed, enhanced="enhanced" in result)
+        except OSError:
+            logger.exception(f"Could not save the images in {RECENT_DIR}")
     except Exception:
         logger.exception(f"Could not generate images with {model['path']}")
         error = f"The {model['label']} model could not generate images. See the server log."
@@ -342,6 +391,11 @@ def check():
     finally:
         jobs.pop(job_id, None)
     return render_page()
+
+
+@app.route("/recent/<path:name>")
+def recent_image(name):
+    return send_from_directory(RECENT_DIR, name)
 
 
 @app.route("/progress/<job_id>")
