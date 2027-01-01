@@ -31,6 +31,7 @@ class Trainer:
         diffusion (Diffusion): The diffusion process object.
         logger (SummaryWriter): TensorBoard logger for tracking training progress.
         l (int): The length of the DataLoader (number of batches).
+        config (dict): The training settings.
 
     Methods:
         setup_logging(name): Sets up logging with a specified name.
@@ -40,7 +41,13 @@ class Trainer:
     """
 
     def __init__(
-        self, model, dataloader, diffusion, ema=train_config["ema_enable"], device=None
+        self,
+        model,
+        dataloader,
+        diffusion,
+        ema=train_config["ema_enable"],
+        device=None,
+        config=train_config,
     ):
         """
         Initializes the Trainer class with model, dataloader, diffusion process, and device.
@@ -50,7 +57,9 @@ class Trainer:
             dataloader (DataLoader): The DataLoader for the dataset.
             diffusion (Diffusion): The diffusion process object.
             device (str, optional): The device to run the training on. Defaults to CUDA if available, else CPU.
+            config (dict, optional): The training settings. Defaults to Train_config in config.yaml.
         """
+        self.config = config
 
         self.device = (
             device if device else ("cuda" if torch.cuda.is_available() else "cpu")
@@ -58,8 +67,8 @@ class Trainer:
         self.dataloader = dataloader
         self.model = model.to(self.device)
         self.device_type = torch.device(self.device).type
-        self.optimizer = optim.AdamW(self.model.parameters(), lr=train_config["lr"])
-        warmup_steps = max(1, train_config["warmup_steps"])
+        self.optimizer = optim.AdamW(self.parameter_groups(), lr=config["lr"])
+        warmup_steps = max(1, config["warmup_steps"])
         self.scheduler = optim.lr_scheduler.LambdaLR(
             self.optimizer, lambda step: min(1.0, (step + 1) / warmup_steps)
         )
@@ -67,7 +76,7 @@ class Trainer:
         # bfloat16 is the most stable, but older GPUs only support float16, which needs
         # gradient scaling.
         self.amp_dtype = None
-        if train_config["amp"] and self.device_type == "cuda":
+        if config["amp"] and self.device_type == "cuda":
             bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
             self.amp_dtype = torch.bfloat16 if bf16 else torch.float16
         self.scaler = torch.amp.GradScaler(
@@ -79,16 +88,27 @@ class Trainer:
         self.l = len(dataloader)
         self.ema = ema
         if self.ema:
-            self.Ema = EMA(train_config["ema"])
+            self.Ema = EMA(config["ema"])
             self.Ema_model = copy.deepcopy(self.model).eval().requires_grad_(False)
-        if train_config["compile"]:
+        if config["compile"]:
             # Compiles in place. torch.compile(model) would rename the checkpoint weights.
             self.model.compile()
+
+    def parameter_groups(self):
+        """Returns the weights to train. Groups can have their own learning rate."""
+        return self.model.parameters()
+
+    def predict_noise(self, x_t, t, labels):
+        """Runs the model. The labels aren't used here; TextTrainer uses them for captions."""
+        return self.model(x_t, t)
+
+    def after_save(self, step):
+        """Called after every checkpoint. Does nothing here; see TextTrainer."""
 
     def save_checkpoint(self, ckpt_dir):
         """Saves the averaged (EMA) weights if enabled, otherwise the raw weights."""
         model, suffix = (self.Ema_model, "_ema") if self.ema else (self.model, "")
-        name = f"{train_config['train_name']}{suffix}_ckpt_.pt"
+        name = f"{self.config['train_name']}{suffix}_ckpt_.pt"
         self.save_file(model.state_dict(), os.path.join(ckpt_dir, name))
 
     @staticmethod
@@ -125,7 +145,7 @@ class Trainer:
             self.Ema.step = state.get("ema_step", 0)
         return state["step"]
 
-    def train_step(self, images):
+    def train_step(self, images, labels=None):
         """Runs one optimizer step on a batch of images and returns the loss."""
         images = images.to(self.device, non_blocking=True)
         t = self.diffusion.sample_timesteps(images.shape[0]).to(self.device)
@@ -133,7 +153,7 @@ class Trainer:
         with torch.autocast(
             self.device_type, dtype=self.amp_dtype, enabled=self.amp_dtype is not None
         ):
-            predicted_noise = self.model(x_t, t)
+            predicted_noise = self.predict_noise(x_t, t, labels)
         loss = self.mse(predicted_noise.float(), noise)
 
         self.optimizer.zero_grad()
@@ -147,12 +167,13 @@ class Trainer:
 
     def train(
         self,
-        train_steps=train_config["train_steps"],
-        save_every=train_config["save_every"],
-        resume=train_config["resume"],
+        train_steps=None,
+        save_every=None,
+        resume=None,
     ):
         """
         Trains the model for a fixed number of steps, repeating the dataset as needed.
+        Everything that isn't given is taken from the config.
 
         Parameters:
             train_steps (int, optional): The total number of batches to train on, including
@@ -161,13 +182,16 @@ class Trainer:
             resume (bool, optional): Whether to continue from the last saved state, if any.
         """
 
-        ckpt_dir = resolve_path(train_config["model_ckpt"])
+        train_steps = self.config["train_steps"] if train_steps is None else train_steps
+        save_every = self.config["save_every"] if save_every is None else save_every
+        resume = self.config["resume"] if resume is None else resume
+        ckpt_dir = resolve_path(self.config["model_ckpt"])
         os.makedirs(ckpt_dir, exist_ok=True)
-        state_path = os.path.join(ckpt_dir, f"{train_config['train_name']}_state.pt")
+        state_path = os.path.join(ckpt_dir, f"{self.config['train_name']}_state.pt")
 
         try:
             logger.info("Initializing Trainer")
-            logger.info(f"train_config {train_config}")
+            logger.info(f"train_config {self.config}")
             logger.info(f"mixed precision: {self.amp_dtype}")
 
             step = 0
@@ -176,14 +200,15 @@ class Trainer:
                 logger.info(f"Resuming {state_path} from step {step} of {train_steps}")
             with tqdm(total=train_steps, initial=step) as pbar:
                 while step < train_steps:
-                    for images, _ in self.dataloader:
-                        loss = self.train_step(images)
+                    for images, labels in self.dataloader:
+                        loss = self.train_step(images, labels)
                         step += 1
                         pbar.update()
                         pbar.set_postfix(MSE=loss)
                         if step % save_every == 0 or step == train_steps:
                             self.save_checkpoint(ckpt_dir)
                             self.save_state(state_path, step)
+                            self.after_save(step)
                             # sampled_images = self.diffusion.sample(
                             #     self.model, n=train_config["num_sample"]
                             # )

@@ -21,6 +21,34 @@ Train_config:
   ema_enable : True 
   ema : 0.9999
 
+# Training with captions (pipeline/train_text_pipeline.py). Everything that isn't listed here
+# is taken from Train_config.
+Text_config:
+  train_name: 'ffhq_text'
+  start_from : artifacts/model_ckpt/ffhq_ema_ckpt_.pt # a model trained without captions
+  dataset : dataset/ffhq_captioned_64/ # made by pipeline/prepare_dataset.py
+  train_steps : 200000
+  lr : 0.0002 # for the new text layers
+  face_lr : 0.00002 # for the layers that can already draw faces; 0 leaves them unchanged
+  warmup_steps : 1000
+  held_back : 2000 # images that are only used to test whether the model reads the captions
+  caption_mix : # the chance of each version of a caption
+    full : 0.4
+    medium : 0.2
+    short : 0.2
+    tags : 0.1
+    empty : 0.1 # no caption at all, which guidance needs
+  guidance : 3.0 # how strictly the preview images follow the captions
+  previews : # drawn after every checkpoint, in fig/
+    - a smiling woman with blonde hair
+    - a man with a beard and glasses
+    - an older man with gray hair
+    - a baby with blue eyes
+    - a young woman with red hair
+    - a man wearing a black hat
+    - a young girl with curly brown hair
+    - a woman wearing sunglasses
+
 Noise_schedule: 
   start : 0.0001
   end : 0.02

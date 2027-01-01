@@ -79,6 +79,50 @@ class SelfAttention(nn.Module):
         )
 
 
+class CrossAttention(nn.Module):
+    """
+    Lets every position of a feature map look at the words of a caption.
+
+    The image asks (query) and the words answer (key and value). The answer is added to the
+    feature map. The output projection starts at zero, so a new layer changes nothing and a
+    trained face model keeps drawing the same faces until the layer has learned something
+    (the same idea as in ControlNet, https://arxiv.org/abs/2302.05543).
+
+    Parameters:
+        channels (int): The number of channels in the feature map.
+        text_dim (int): The length of each word vector, 512 for CLIP ViT-B/32.
+    """
+
+    def __init__(self, channels, text_dim):
+        super().__init__()
+        self.ln = nn.LayerNorm(channels)
+        self.mha = nn.MultiheadAttention(
+            channels, 4, kdim=text_dim, vdim=text_dim, batch_first=True
+        )
+        nn.init.zeros_(self.mha.out_proj.weight)
+        nn.init.zeros_(self.mha.out_proj.bias)
+
+    def forward(self, x, text, text_mask=None):
+        """
+        Parameters:
+            x (torch.Tensor): The feature map, of shape (N, C, H, W).
+            text (torch.Tensor): The word vectors, of shape (N, words, text_dim).
+            text_mask (torch.Tensor, optional): True for real words and False for filler, of
+                shape (N, words). An image without any real word is left unchanged.
+        """
+        query = self.ln(x.flatten(2).transpose(1, 2))
+        ignore = None
+        if text_mask is not None:
+            has_text = text_mask.any(dim=1)
+            # Ignoring every word would give NaN. Without a caption nothing is ignored here,
+            # and the answer is dropped below.
+            ignore = ~text_mask & has_text[:, None]
+        answer, _ = self.mha(query, text, text, key_padding_mask=ignore, need_weights=False)
+        if text_mask is not None:
+            answer = answer * has_text[:, None, None]
+        return x + answer.transpose(1, 2).reshape(x.shape)
+
+
 class DoubleConv(nn.Module):
     """
     A DoubleConv module represents a sequence of two convolutional blocks used in U-Net architectures. Each block consists of a convolutional layer followed by batch normalization and a ReLU activation function.

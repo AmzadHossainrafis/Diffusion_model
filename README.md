@@ -171,6 +171,25 @@ python src/Diffusion/pipeline/train_pipeline.py
 | Speed | 10.8 steps per second (about 690 images per second) |
 | Time | 13 hours |
 
+### Teach the face model to follow text
+
+This continues from a finished face model and trains it on photos with captions, so that it can draw "a man with a beard and glasses". The code is ready, but there is no trained text model yet, and the web app can't use one yet.
+
+1. Download [ffhq_captioned_1024](https://huggingface.co/datasets/data-archetype/ffhq_captioned_1024) (26 GB) to `dataset/ffhq_captioned_1024/`.
+2. Make the 64×64 photos and clean the captions. This removes guesses about race and health, and names on name tags:
+
+   ```bash
+   python src/Diffusion/pipeline/prepare_dataset.py
+   ```
+
+3. Start training. The settings are in `Text_config` in [config/config.yaml](config/config.yaml). The first run downloads the text half of [CLIP](https://github.com/openai/CLIP) (605 MB).
+
+   ```bash
+   python src/Diffusion/pipeline/train_text_pipeline.py
+   ```
+
+After every checkpoint, the log shows how much the error grows when the model gets somebody else's caption. Around 0% means that it ignores the captions; the number should rise during training. Example images are saved in `fig/`.
+
 ### Small datasets
 
 With fewer than about 5,000 images, a diffusion model can start [copying its training images](https://arxiv.org/abs/2310.02664), so compare your results with the originals.
@@ -202,6 +221,9 @@ Measured on a CPU with 4 threads. Times per image are calculated from the time o
 | [colour_offset.py](src/Diffusion/components/colour_offset.py) | Stops a model from tinting its images |
 | [enhance.py](src/Diffusion/components/enhance.py) | Enlarges images with GFPGAN or Real-ESRGAN |
 | [trainer.py](src/Diffusion/components/trainer.py) | Training loop, checkpoints and resume |
+| [captions.py](src/Diffusion/components/captions.py) | Cleans and shortens the captions |
+| [text.py](src/Diffusion/components/text.py) | Turns captions into numbers with CLIP, and guides the sampling |
+| [text_trainer.py](src/Diffusion/components/text_trainer.py) | Training with captions |
 | [quality.py](src/Diffusion/utils/quality.py) | Noise, contrast and variety readings |
 | [app.py](app.py) | Web app |
 
@@ -225,6 +247,9 @@ Measured on a CPU with 4 threads. Times per image are calculated from the time o
 | [Fast Noise Variance Estimation](https://doi.org/10.1006/cviu.1996.0060), Immerkær, 1996 | Noise reading in the web app |
 | [Real-ESRGAN](https://arxiv.org/abs/2107.10833), Wang et al., 2021 | Enhancing images in the web app |
 | [Towards Real-World Blind Face Restoration with Generative Facial Prior](https://arxiv.org/abs/2101.04061), Wang et al., 2021 | Enhancing faces in the web app |
+| [Learning Transferable Visual Models From Natural Language Supervision](https://arxiv.org/abs/2103.00020) (CLIP), Radford et al., 2021 | Reading captions |
+| [Classifier-Free Diffusion Guidance](https://arxiv.org/abs/2207.12598), Ho and Salimans, 2022 | Following captions more strictly |
+| [Adding Conditional Control to Text-to-Image Diffusion Models](https://arxiv.org/abs/2302.05543) (ControlNet), Zhang et al., 2023 | Text layers that start at zero |
 
 ### Ideas to try next
 

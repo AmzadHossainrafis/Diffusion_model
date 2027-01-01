@@ -1,11 +1,10 @@
-import hashlib
 import os
-import urllib.request
 from functools import lru_cache
 
 import torch
 import torch.nn.functional as F
 from Diffusion.utils.paths import resolve_path
+from Diffusion.utils.utils import download_file
 
 ENHANCER_DIR = resolve_path("artifacts/enhancers")
 # Downloaded once, from the authors' own releases. The checksums make sure that the files
@@ -42,22 +41,7 @@ def download_enhancer(name, report=lambda done, total: None):
     if os.path.isfile(path):
         return
     os.makedirs(ENHANCER_DIR, exist_ok=True)
-    part = f"{path}.part"
-    checksum = hashlib.sha256()
-    try:
-        with urllib.request.urlopen(ENHANCERS[name]["url"], timeout=30) as response:
-            total = int(response.headers.get("Content-Length", 0))
-            with open(part, "wb") as file:
-                while chunk := response.read(1 << 20):
-                    file.write(chunk)
-                    checksum.update(chunk)
-                    report(file.tell(), total)
-        if checksum.hexdigest() != ENHANCERS[name]["sha256"]:
-            raise ValueError(f"the downloaded {name} file is incomplete or was changed")
-        os.replace(part, path)
-    finally:
-        if os.path.exists(part):
-            os.remove(part)
+    download_file(ENHANCERS[name]["url"], path, ENHANCERS[name]["sha256"], report)
 
 
 @lru_cache(maxsize=len(ENHANCERS))

@@ -1,3 +1,7 @@
+import hashlib
+import os
+import urllib.request
+
 import torch
 import torchvision
 from PIL import Image
@@ -66,3 +70,32 @@ def read_config(config_path):
     with open(config_path) as f:
         config = yaml.safe_load(f)
     return config
+
+
+def download_file(url, path, sha256, report=lambda done, total: None):
+    """
+    Downloads a file and checks it. An incomplete or changed file is never kept.
+
+    Parameters:
+        url (str): The address of the file.
+        path (str): Where to save it.
+        sha256 (str): The checksum the file must have.
+        report (callable): Called with the size in bytes so far and the total size.
+    """
+    part = f"{path}.part"
+    checksum = hashlib.sha256()
+    try:
+        with urllib.request.urlopen(url, timeout=30) as response:
+            total = int(response.headers.get("Content-Length", 0))
+            with open(part, "wb") as file:
+                while chunk := response.read(1 << 20):
+                    file.write(chunk)
+                    checksum.update(chunk)
+                    report(file.tell(), total)
+        if checksum.hexdigest() != sha256:
+            name = os.path.basename(path)
+            raise ValueError(f"the downloaded file {name} is incomplete or was changed")
+        os.replace(part, path)
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
