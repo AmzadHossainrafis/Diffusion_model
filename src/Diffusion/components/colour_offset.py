@@ -101,5 +101,7 @@ def measure_colour_offset(model, alpha_hat, images, points=21, batch_size=64):
     every_step = torch.arange(len(alpha_hat)).clamp(min=1)
     right = torch.searchsorted(steps, every_step).clamp(min=1)
     left = right - 1
-    share = ((every_step - steps[left]) / (steps[right] - steps[left]))[:, None].to(device)
+    share = ((every_step - steps[left]) / (steps[right] - steps[left]))[:, None].to(
+        device
+    )
     return errors[left].lerp(errors[right], share)

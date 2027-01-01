@@ -27,7 +27,6 @@ from Diffusion.components.text import (
     load_text_encoder,
 )
 
-
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 pipeline = PredictionPipeline(img_size=64, device=DEVICE)
 
@@ -126,7 +125,9 @@ class Job:
         total = sum(self.average[part] * self.left[part] for part in self.left)
         # Part of what is being worked on now has already passed.
         passed = time.perf_counter() - self.since
-        return self.download_left + max(0.0, total - min(passed, self.average[self.part]))
+        return self.download_left + max(
+            0.0, total - min(passed, self.average[self.part])
+        )
 
     def detail(self):
         """Describes what is being worked on, or "" before two steps are done."""
@@ -223,7 +224,9 @@ def read_description(description, n, job):
 def to_data_url(image):
     buffer = io.BytesIO()
     save_images(image[None], buffer, format="PNG", padding=0)
-    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode(
+        "ascii"
+    )
 
 
 def count_steps(steps):
@@ -231,7 +234,9 @@ def count_steps(steps):
     return STEP_CHOICES[steps][1].get("sample_steps", pipeline.noise_steps - 1)
 
 
-def generate(model, n, steps, seed, job=None, description="", guidance=DEFAULT_GUIDANCE):
+def generate(
+    model, n, steps, seed, job=None, description="", guidance=DEFAULT_GUIDANCE
+):
     """
     Generates images and returns everything the page shows about them. The description and
     the guidance are only used by models that follow a description.
@@ -263,7 +268,8 @@ def generate(model, n, steps, seed, job=None, description="", guidance=DEFAULT_G
     return {
         **about,
         # For the names of downloaded images
-        "file_name": re.sub("[^a-z0-9]+", "-", about["title"].lower())[:60].strip("-") or "image",
+        "file_name": re.sub("[^a-z0-9]+", "-", about["title"].lower())[:60].strip("-")
+        or "image",
         "pixels": images,
         "images": [to_data_url(image) for image in images],
         "quality": assess(images),
@@ -279,7 +285,9 @@ def download_once(name, download, job):
     start = time.perf_counter()
 
     def report(done, total):
-        job.download = f"Downloading {name}, only this once: {done >> 20} of {total >> 20} MB"
+        job.download = (
+            f"Downloading {name}, only this once: {done >> 20} of {total >> 20} MB"
+        )
         job.download_left = (time.perf_counter() - start) * max(0, total - done) / done
 
     with download_lock:
@@ -360,11 +368,18 @@ def check_model(model, job=None):
         return {"ok": False, "message": "File is missing"}
     try:
         result = generate(
-            model, n=2, steps=CHECK_STEPS, seed=0, job=job, description=CHECK_DESCRIPTION
+            model,
+            n=2,
+            steps=CHECK_STEPS,
+            seed=0,
+            job=job,
+            description=CHECK_DESCRIPTION,
         )
     except Exception as e:
         logger.exception(f"Check failed for {model['path']}")
-        reason = str(e).strip().splitlines()[0][:150] if str(e).strip() else type(e).__name__
+        reason = (
+            str(e).strip().splitlines()[0][:150] if str(e).strip() else type(e).__name__
+        )
         return {"ok": False, "message": f"Could not run: {reason}"}
     faults = [f"{c['name']}: {c['note']}" for c in result["quality"] if not c["ok"]]
     return {
@@ -466,10 +481,14 @@ def predict():
                 result["enhanced"] = enhance_images(result["pixels"], enhancer, job)
             except Exception as e:
                 logger.exception(f"Could not enhance images with {enhancer}")
-                reason = "Install it with: pip install spandrel" if isinstance(
-                    e, ImportError
-                ) else "See the server log."
-                result["enhance_error"] = f"{enhancer} could not enhance the images. {reason}"
+                reason = (
+                    "Install it with: pip install spandrel"
+                    if isinstance(e, ImportError)
+                    else "See the server log."
+                )
+                result["enhance_error"] = (
+                    f"{enhancer} could not enhance the images. {reason}"
+                )
         try:
             best = result.get("enhanced", result)["pixels"]
             save_recent(best, name, seed, "enhanced" in result, description)
@@ -479,7 +498,9 @@ def predict():
         return render_page(error=str(e)), 503
     except Exception:
         logger.exception(f"Could not generate images with {model['path']}")
-        error = f"The {model['label']} model could not generate images. See the server log."
+        error = (
+            f"The {model['label']} model could not generate images. See the server log."
+        )
         return render_page(error=error), 500
     finally:
         jobs.pop(job_id, None)

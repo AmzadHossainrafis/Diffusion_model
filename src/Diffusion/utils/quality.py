@@ -51,7 +51,9 @@ def assess(images):
     ]
     if len(images) > 1:
         gap = variety(images).item()
-        checks.append(("Variety", gap, gap >= MIN_VARIETY, "all different", "near copies"))
+        checks.append(
+            ("Variety", gap, gap >= MIN_VARIETY, "all different", "near copies")
+        )
     return [
         {"name": name, "value": value, "ok": ok, "note": good if ok else bad}
         for name, value, ok, good, bad in checks

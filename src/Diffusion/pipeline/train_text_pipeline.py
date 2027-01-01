@@ -25,7 +25,9 @@ def read_settings():
     """Returns the training settings from config.yaml and the command line."""
     config = read_config(CONFIG_PATH)
     settings = {**config["Train_config"], **config["Text_config"]}
-    parser = argparse.ArgumentParser(description="Train a face model to follow captions.")
+    parser = argparse.ArgumentParser(
+        description="Train a face model to follow captions."
+    )
     parser.add_argument("--name", default=settings["train_name"])
     parser.add_argument("--steps", type=int, default=settings["train_steps"])
     parser.add_argument("--face-lr", type=float, default=settings["face_lr"])
@@ -53,7 +55,14 @@ def main():
         resolve_path(settings["dataset"]), tokenizer, settings
     )
     trainer = TextTrainer(
-        model, data, Diffusion(device=device), tokenizer, encoder, held_back, settings, device
+        model,
+        data,
+        Diffusion(device=device),
+        tokenizer,
+        encoder,
+        held_back,
+        settings,
+        device,
     )
     trainer.train()
 

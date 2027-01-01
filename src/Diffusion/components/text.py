@@ -91,7 +91,9 @@ class Tokenizer:
         self.order = {tuple(pair.split()): i for i, pair in enumerate(pairs)}
         self.start = self.numbers["<|startoftext|>"]
         self.end = self.numbers["<|endoftext|>"]
-        self.pattern = re.compile(r"'s|'t|'re|'ve|'m|'ll|'d|[^\W\d_]+|\d|(?:[^\s\w]|_)+")
+        self.pattern = re.compile(
+            r"'s|'t|'re|'ve|'m|'ll|'d|[^\W\d_]+|\d|(?:[^\s\w]|_)+"
+        )
         # merges.txt writes every byte as a visible character. The ones that aren't
         # visible themselves are numbered from 256.
         visible = [*range(33, 127), *range(161, 173), *range(174, 256)]
@@ -181,7 +183,9 @@ def load_text_encoder(device):
     """Returns the frozen text encoder, and downloads it the first time."""
     download_text_encoder()
     encoder = TextEncoder()
-    encoder.load_state_dict(torch.load(WEIGHTS_PATH, map_location="cpu", weights_only=True))
+    encoder.load_state_dict(
+        torch.load(WEIGHTS_PATH, map_location="cpu", weights_only=True)
+    )
     return encoder.to(device).eval().requires_grad_(False)
 
 

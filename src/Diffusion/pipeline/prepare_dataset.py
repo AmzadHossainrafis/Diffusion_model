@@ -27,7 +27,9 @@ def find_shards(source=SOURCE):
     """Returns the paths of the .tar files of the downloaded dataset."""
     folder = os.path.join(source, "buckets", "p1024x1024")
     return sorted(
-        os.path.join(folder, name) for name in os.listdir(folder) if name.endswith(".tar")
+        os.path.join(folder, name)
+        for name in os.listdir(folder)
+        if name.endswith(".tar")
     )
 
 
@@ -59,7 +61,9 @@ def convert_shard(shard, target=TARGET):
             path = os.path.join(target, "images", number + ".png")
             if not os.path.exists(path):
                 photo = Image.open(io.BytesIO(tar.extractfile(key + ".jpg").read()))
-                photo = photo.convert("RGB").resize((SIZE, SIZE), Image.Resampling.LANCZOS)
+                photo = photo.convert("RGB").resize(
+                    (SIZE, SIZE), Image.Resampling.LANCZOS
+                )
                 photo.save(path + ".part", format="PNG")
                 os.replace(path + ".part", path)
     return captions

@@ -3,10 +3,7 @@ import torchvision
 from Diffusion.utils.paths import CONFIG_PATH
 from Diffusion.utils.utils import read_config
 
-
-transform_config = read_config(CONFIG_PATH)[
-    "Transform_config"
-]
+transform_config = read_config(CONFIG_PATH)["Transform_config"]
 
 # Slow, and the same every time: applied once to each file, when training starts.
 load_transforms = torchvision.transforms.Compose(

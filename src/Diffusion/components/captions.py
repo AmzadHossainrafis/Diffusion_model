@@ -34,7 +34,9 @@ ETHNIC_IF_PERSON = (
     r"|French|European|African|Arab|Mexican|Italian|British|Spanish|Thai|Vietnamese"
     r"|Filipino|Turkish|Persian|Irish|Swedish|Polish|Greek|Bengali|Hawaiian|Muslim|Hindu)"
 )
-CLOTHES = r"(?:hat|bonnet|onesie|beanie|cap|outfit|shirt|t-shirt|bib|blanket|carrier|doll)"
+CLOTHES = (
+    r"(?:hat|bonnet|onesie|beanie|cap|outfit|shirt|t-shirt|bib|blanket|carrier|doll)"
+)
 HEALTH = (
     r"(?:Down syndrome|albinism|(?:an? )?(?:patch of |patches of )?vitiligo(?: patch(?:es)?)?"
     r"|(?:a )?cataracts?)"
@@ -55,25 +57,37 @@ def fix_grammar(text):
     text = re.sub(r"\s+", " ", text)
     text = re.sub(r" ([,.])", r"\1", text)
     text = re.sub(r",(?:\s*,)+", ",", text)
-    text = re.sub(r",? (?:and|or|with|with an?|and an?|that|featuring|on|of)(?=[,.]|$)", "", text)
+    text = re.sub(
+        r",? (?:and|or|with|with an?|and an?|that|featuring|on|of)(?=[,.]|$)", "", text
+    )
     text = re.sub(r"\b(with|wearing|and|has|of|holding), (?:and )?", r"\1 ", text)
     text = re.sub(r"\band and\b", "and", text)
     text = re.sub(r",\.", ".", text)
     text = re.sub(rf"\b([Aa]n? [\w-]+), (?={PERSON}\b)", r"\1 ", text)  # "a bald, man"
     # Two things need no comma between them: "with glasses, and a beard"
-    text = re.sub(r"\b(with|has|wearing) ([^,.]+), and ([^,.]+)(?=[,.])", r"\1 \2 and \3", text)
+    text = re.sub(
+        r"\b(with|has|wearing) ([^,.]+), and ([^,.]+)(?=[,.])", r"\1 \2 and \3", text
+    )
     text = re.sub(r"(?:\.\s*)+\.", ".", text)
 
     def article(match):
-        vowel = re.match(r"(?!one\b|one-|uni|us\b|eu|U[A-Z])[aeiou]|hour|X-", match[2], re.I)
-        return ("A" if match[1][0] == "A" else "a") + ("n " if vowel else " ") + match[2]
+        vowel = re.match(
+            r"(?!one\b|one-|uni|us\b|eu|U[A-Z])[aeiou]|hour|X-", match[2], re.I
+        )
+        return (
+            ("A" if match[1][0] == "A" else "a") + ("n " if vowel else " ") + match[2]
+        )
 
     return re.sub(r"\b([Aa]n?) ([\w'-]+)", article, text).strip(" ,")
 
 
 def remove_ethnicity(text):
-    text = re.sub(rf"(?:,? (?:and|with|of)|,) {ETHNIC} (?:features|descent|ethnicity)\b", "", text)
-    text = re.sub(rf"\b{ETHNIC}(?:-presenting|-looking)?(?:,? (?:and|or) |/|,? )", "", text)
+    text = re.sub(
+        rf"(?:,? (?:and|with|of)|,) {ETHNIC} (?:features|descent|ethnicity)\b", "", text
+    )
+    text = re.sub(
+        rf"\b{ETHNIC}(?:-presenting|-looking)?(?:,? (?:and|or) |/|,? )", "", text
+    )
     return re.sub(
         rf"(?<!-)\b{ETHNIC_IF_PERSON}(?:-presenting|-looking)?(?:/|,? )"
         rf"(?=(?:{BETWEEN},? )*{PERSON}\b(?! {CLOTHES}))",
@@ -110,15 +124,29 @@ def remove_text(text):
         r"(?:(?:the|his|her|their|its) \w+|it|them)\b)?"
     )
     # A whole sentence about text: 'Text on the helmet reads "x".'
-    text = re.sub(rf"(?<=\.) [^.]*\b(?:{told}|[Tt]ext)\b[^.]*\"x\"[^.]*(?=\.)", "", text)
+    text = re.sub(
+        rf"(?<=\.) [^.]*\b(?:{told}|[Tt]ext)\b[^.]*\"x\"[^.]*(?=\.)", "", text
+    )
     # ' that says "x"', ' with the word "x" on it', ' with "x" text', ' and "x" written on it'
     some = rf"(?:(?:[\w-]+ ){{0,4}}?{TEXT} (?:{told} )?)?"
     text = re.sub(rf",? (?:that|which) {told} {some}\"x\"{after}", "", text)
     text = re.sub(rf",? {told} {some}\"x\"{after}", "", text)
-    text = re.sub(rf",? (?:with|featuring|and|bearing|displaying|has) {some}\"x\"{after}", "", text)
+    text = re.sub(
+        rf",? (?:with|featuring|and|bearing|displaying|has) {some}\"x\"{after}",
+        "",
+        text,
+    )
     # 'a "x" helmet' becomes "a helmet", and 'a red "x" and' becomes "a red logo and"
-    text = re.sub(r"\"x\" (?!(?:and|or|on|with|in|at|visible|written|printed)\b)(?=[\w-])", "", text)
-    text = re.sub(r"\b(an?|the|[a-z]+(?:ed|en)|red|blue|green|white|black|yellow|gold) \"x\"", r"\1 logo", text)
+    text = re.sub(
+        r"\"x\" (?!(?:and|or|on|with|in|at|visible|written|printed)\b)(?=[\w-])",
+        "",
+        text,
+    )
+    text = re.sub(
+        r"\b(an?|the|[a-z]+(?:ed|en)|red|blue|green|white|black|yellow|gold) \"x\"",
+        r"\1 logo",
+        text,
+    )
     return re.sub(r"\"x\" ?", "", text)
 
 
@@ -134,8 +162,14 @@ def remove_sides(text):
         r"(?<=\. )(?:His|Her|Their|Its|The) " + side + rf" (?={BODY}\b)", "One ", text
     )
     text = re.sub(rf"\bto {whose} {both}(?: side)?\b", "to the side", text)
-    text = re.sub(rf"\b(on|from|at|in) {whose} {both}(?: side)?\b", r"\1 one side", text)
-    text = re.sub(rf"\b(?:facing|looking|turned|looks|glancing|gazing) {side}\b", "looking to the side", text)
+    text = re.sub(
+        rf"\b(on|from|at|in) {whose} {both}(?: side)?\b", r"\1 one side", text
+    )
+    text = re.sub(
+        rf"\b(?:facing|looking|turned|looks|glancing|gazing) {side}\b",
+        "looking to the side",
+        text,
+    )
     return re.sub(rf"\b{side}(?:-hand)?\b ?", "", text)
 
 
@@ -161,7 +195,8 @@ OPENING = re.compile(
 )
 AGE = r"(?: in (?:his|her|their) (?:early |mid-|mid |late )?\d0s)?"
 HEAD = re.compile(
-    rf"((?:an?|the|two|three) )?((?:[\w'-]+,? ){{0,5}}?{PERSON}(?: {PERSON})?{AGE})(?=[ ,.])", re.I
+    rf"((?:an?|the|two|three) )?((?:[\w'-]+,? ){{0,5}}?{PERSON}(?: {PERSON})?{AGE})(?=[ ,.])",
+    re.I,
 )
 ACTIONS = (
     r"(?:smiling|laughing|looking|holding|speaking|standing|sitting|making|sticking|resting"
@@ -170,7 +205,9 @@ ACTIONS = (
     r"|kissing|pointing|giving|gesturing|showing|swimming|reading|tilting|raising|frowning)"
 )
 # The start of a new detail
-START = re.compile(rf"(with|wearing|against|in front of|dressed in|{ACTIONS})\b ?(.*)$", re.S)
+START = re.compile(
+    rf"(with|wearing|against|in front of|dressed in|{ACTIONS})\b ?(.*)$", re.S
+)
 SUBJECT = re.compile(
     rf"(?:He|She|They|It|The {PERSON}|This {PERSON})(?: also)? (has|have|wears?|is|are|holds?) (.*)$",
     re.S,
@@ -185,7 +222,9 @@ BACKGROUND = re.compile(
     r"\b(?:background|foreground|visible|behind|backdrop|outdoors|indoors|scene|one side|to the side"
     r"|next to|in front of|beside|around (?:him|her|them))\b"
 )
-OTHER_PERSON = re.compile(rf"\b(?:{PERSON}|baby's|another|someone|others?|both|hands? of)\b")
+OTHER_PERSON = re.compile(
+    rf"\b(?:{PERSON}|baby's|another|someone|others?|both|hands? of)\b"
+)
 
 
 def split_details(text):
@@ -231,11 +270,19 @@ def split_details(text):
         for part in parts:
             part = pending + part.strip()
             pending = ""
-            if re.fullmatch(rf"(?:(?:with|wearing) )?(?:an? )?(?:{ADJECTIVE} ?)+", part):
+            if re.fullmatch(
+                rf"(?:(?:with|wearing) )?(?:an? )?(?:{ADJECTIVE} ?)+", part
+            ):
                 pending = part + ", "  # "long, dark hair" is one detail
                 continue
             start = START.match(part)
-            if start and start[1] in ("with", "wearing", "against", "in front of", "dressed in"):
+            if start and start[1] in (
+                "with",
+                "wearing",
+                "against",
+                "in front of",
+                "dressed in",
+            ):
                 link, part = start[1], start[2]
             elif start:
                 link = ""
@@ -243,7 +290,11 @@ def split_details(text):
                 continue
             if OTHER_PERSON.search(part):
                 break  # what follows may describe the other person
-            if part and re.search(r"[a-z]{3}", part) and not re.fullmatch(r"(?:her|his|him)", part):
+            if (
+                part
+                and re.search(r"[a-z]{3}", part)
+                and not re.fullmatch(r"(?:her|his|him)", part)
+            ):
                 details.append((link, part))
     return head[0].strip(), details
 

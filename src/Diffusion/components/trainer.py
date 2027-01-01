@@ -12,10 +12,7 @@ from Diffusion.utils.exception import CustomException
 from Diffusion.components.noise_sheduler import Diffusion
 from Diffusion.components.custom import EMA
 
-
-train_config =read_config(CONFIG_PATH)[
-    "Train_config"
-]
+train_config = read_config(CONFIG_PATH)["Train_config"]
 
 
 class Trainer:

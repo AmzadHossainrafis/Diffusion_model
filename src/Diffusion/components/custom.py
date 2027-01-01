@@ -117,7 +117,9 @@ class CrossAttention(nn.Module):
             # Ignoring every word would give NaN. Without a caption nothing is ignored here,
             # and the answer is dropped below.
             ignore = ~text_mask & has_text[:, None]
-        answer, _ = self.mha(query, text, text, key_padding_mask=ignore, need_weights=False)
+        answer, _ = self.mha(
+            query, text, text, key_padding_mask=ignore, need_weights=False
+        )
         if text_mask is not None:
             answer = answer * has_text[:, None, None]
         return x + answer.transpose(1, 2).reshape(x.shape)
@@ -145,7 +147,9 @@ class DoubleConv(nn.Module):
         forward(x): Defines the forward pass of the module. Takes an input tensor `x` and passes it through the two convolutional blocks. If use_residual is True, the original input is added to the output of these blocks before returning.
     """
 
-    def __init__(self, in_channels, out_channels, mid_channels=None, residual=False, dropout=0.0):
+    def __init__(
+        self, in_channels, out_channels, mid_channels=None, residual=False, dropout=0.0
+    ):
         super().__init__()
         self.residual = residual
         if not mid_channels:

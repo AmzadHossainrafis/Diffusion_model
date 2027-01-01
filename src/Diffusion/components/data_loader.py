@@ -10,9 +10,7 @@ from Diffusion.utils.logger import logger
 from Diffusion.utils.paths import CONFIG_PATH
 from Diffusion.utils.utils import read_config
 
-data_config = read_config(CONFIG_PATH)[
-    "Train_config"
-]
+data_config = read_config(CONFIG_PATH)["Train_config"]
 
 
 class ImagesInMemory(Dataset):
@@ -37,7 +35,9 @@ class ImagesInMemory(Dataset):
         start = 0
         for images, _ in tqdm(batches, desc="Loading images"):
             if self.images is None:
-                self.images = torch.empty(len(files), *images.shape[1:], dtype=torch.uint8)
+                self.images = torch.empty(
+                    len(files), *images.shape[1:], dtype=torch.uint8
+                )
             self.images[start : start + len(images)] = images
             start += len(images)
 
@@ -69,7 +69,9 @@ class CaptionedImages(ImagesInMemory):
 
     def __init__(self, dataset_dir, num_workers, tokenizer, mix):
         super().__init__(dataset_dir, num_workers)
-        with open(os.path.join(dataset_dir, "captions.jsonl"), encoding="utf-8") as file:
+        with open(
+            os.path.join(dataset_dir, "captions.jsonl"), encoding="utf-8"
+        ) as file:
             lines = [json.loads(line) for line in file]
         found = [os.path.relpath(path, dataset_dir) for path in self.paths]
         if found != [os.path.normpath(line["file"]) for line in lines]:
@@ -80,7 +82,9 @@ class CaptionedImages(ImagesInMemory):
             [line[version] for version in CAPTION_VERSIONS for line in lines]
         )
         self.numbers, self.mask = numbers.view(shape), mask.view(shape)
-        self.chances = torch.tensor([float(mix[v]) for v in (*CAPTION_VERSIONS, "empty")])
+        self.chances = torch.tensor(
+            [float(mix[v]) for v in (*CAPTION_VERSIONS, "empty")]
+        )
 
     def __getitem__(self, indices):
         """Returns a whole batch, given a list of indices: images, (numbers, mask)."""
@@ -114,7 +118,9 @@ def get_captioned_data(dataset_dir, tokenizer, config):
     dataset = CaptionedImages(dataset_dir, workers, tokenizer, config["caption_mix"])
     held_back = config["held_back"]
     if not 2 <= held_back <= len(dataset) - config["batch_size"]:
-        raise ValueError(f"held_back is {held_back}, but there are {len(dataset)} images")
+        raise ValueError(
+            f"held_back is {held_back}, but there are {len(dataset)} images"
+        )
     order = RandomSampler(range(len(dataset) - held_back))
     dataloader = DataLoader(
         dataset,
@@ -122,7 +128,9 @@ def get_captioned_data(dataset_dir, tokenizer, config):
         batch_size=None,  # the sampler already makes the batches
         pin_memory=torch.cuda.is_available(),
     )
-    logger.info(f"data loading done: {len(order)} images, {held_back} held back for testing")
+    logger.info(
+        f"data loading done: {len(order)} images, {held_back} held back for testing"
+    )
     return dataloader, dataset.last_images(held_back)
 
 

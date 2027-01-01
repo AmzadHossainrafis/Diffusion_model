@@ -1,11 +1,16 @@
 import torch
 import torch.nn as nn
-from Diffusion.components.custom import CrossAttention, SelfAttention, DoubleConv, Down, Up
+from Diffusion.components.custom import (
+    CrossAttention,
+    SelfAttention,
+    DoubleConv,
+    Down,
+    Up,
+)
 from Diffusion.utils.paths import CONFIG_PATH
 from Diffusion.utils.utils import read_config
-model_config = read_config(CONFIG_PATH)[
-    "model_config"
-]
+
+model_config = read_config(CONFIG_PATH)["model_config"]
 
 
 TEXT_LAYERS = ("ca1", "ca2", "ca3", "ca4", "ca5")
@@ -92,7 +97,9 @@ class UNet(nn.Module):
             if name.split(".")[0] in TEXT_LAYERS
         }
         if text_weights.keys() & weights.keys():
-            raise ValueError("These weights have text layers. Use load_state_dict instead.")
+            raise ValueError(
+                "These weights have text layers. Use load_state_dict instead."
+            )
         self.load_state_dict({**text_weights, **weights})
 
     def pos_encoding(self, t, channels):

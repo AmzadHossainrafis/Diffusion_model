@@ -31,10 +31,23 @@ class TextTrainer(Trainer):
     """
 
     def __init__(
-        self, model, dataloader, diffusion, tokenizer, encoder, held_back, config, device=None
+        self,
+        model,
+        dataloader,
+        diffusion,
+        tokenizer,
+        encoder,
+        held_back,
+        config,
+        device=None,
     ):
         super().__init__(
-            model, dataloader, diffusion, config["ema_enable"], device=device, config=config
+            model,
+            dataloader,
+            diffusion,
+            config["ema_enable"],
+            device=device,
+            config=config,
         )
         self.tokenizer = tokenizer
         self.encoder = encoder.to(self.device)
