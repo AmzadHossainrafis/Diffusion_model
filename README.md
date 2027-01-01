@@ -2,16 +2,17 @@
 
 # Diffusion Model
 
-A PyTorch implementation of [Denoising Diffusion Probabilistic Models](https://arxiv.org/abs/2006.11239) (DDPM) that generates 64×64 images of faces, anime characters, flowers and butterflies. It includes training code, pre-trained weights and a web app for generating images and checking models.
+A PyTorch implementation of [Denoising Diffusion Probabilistic Models](https://arxiv.org/abs/2006.11239) (DDPM) that generates 64×64 images of faces, anime characters, flowers and butterflies. It includes training code, pre-trained weights and a web app for generating images and checking models. A face model can also be trained to [draw what you describe](#text-to-image).
 
 The banner is real output: the flower model turning random noise (t=999) into a dandelion (t=0).
 
-[Results](#results) · [Quick start](#quick-start) · [Web app](#web-app) · [Train on your own images](#train-on-your-own-images) · [How it works](#how-it-works) · [Papers](#papers)
+[Results](#results) · [Quick start](#quick-start) · [Web app](#web-app) · [Train on your own images](#train-on-your-own-images) · [Text to image](#text-to-image) · [How it works](#how-it-works) · [Papers](#papers)
 
 ## Features
 
 - **Fast sampling.** DPM-Solver++ generates an image in 20 model calls instead of 999. DDIM and the original DDPM sampler are still available.
 - **Memory-efficient training.** Attention uses PyTorch's optimized implementation, so training needs about a fifth of the memory per image.
+- **Text to image.** Five small extra layers teach a finished face model to follow a description, in a few hours of training.
 - **Modern training loop.** Mixed precision, `torch.compile`, learning rate warmup, averaged (EMA) weights, dropout and exact resume.
 - **Web app.** Generate images, compare settings, and check that each model works.
 - **Runs without a GPU.** The web app falls back to the CPU, and a [Docker image](#docker) is ready to use.
@@ -171,30 +172,141 @@ python src/Diffusion/pipeline/train_pipeline.py
 | Speed | 10.8 steps per second (about 690 images per second) |
 | Time | 13 hours |
 
-### Teach the face model to follow text
+### Small datasets
 
-This continues from a finished face model and trains it on photos with captions, so that it can draw "a man with a beard and glasses". The code is ready, but there is no trained text model yet, and the web app can't use one yet.
+With fewer than about 5,000 images, a diffusion model can start [copying its training images](https://arxiv.org/abs/2310.02664), so compare your results with the originals.
 
-1. Download [ffhq_captioned_1024](https://huggingface.co/datasets/data-archetype/ffhq_captioned_1024) (26 GB) to `dataset/ffhq_captioned_1024/`.
-2. Make the 64×64 photos and clean the captions. This removes guesses about race and health, and names on name tags:
+## Text to image
+
+A text model draws the face you describe. These faces are from step 66,000 of the training. They use the 8 test descriptions in the settings and are not a selection of the best ones:
+
+<img src="static/text_to_image.png" alt="Eight generated faces, each above its description, such as a man with a beard and glasses, a young woman with red hair, and a woman wearing sunglasses" width="640">
+
+It starts as the FFHQ face model above, which already draws good faces but can't be told what to draw. Training adds the missing part: listening to text.
+
+The web app can't use a text model yet: it lists the file, but shows an error for it. Until then, [generate from Python](#generate-from-a-description).
+
+### How text gets into the model
+
+1. **Words become numbers.** The text half of [CLIP](https://github.com/openai/CLIP), a ready-made model that isn't trained here, splits the description into at most 77 word pieces and turns each one into 512 numbers.
+2. **The image looks at the words.** The U-Net gets five new layers, `ca1` to `ca5`. In each one, every spot of the image decides which words matter to it and takes information from them. This is called cross-attention.
+3. **The U-Net predicts the noise, as before.** It now uses the words as a hint, so the face that appears matches them.
+
+![Diagram in two parts. First, the description goes through CLIP and into the five yellow text layers of the U-Net. Second, inside one text layer, each spot of the image is matched with the words, and the result is added to the image features](static/text_layer_3d.png)
+
+The output of each new layer starts at zero, so the model draws exactly the same faces as before until the layers have learned something useful. This is why training can continue from a finished model instead of starting over.
+
+The new layers keep the shape of the data, so nothing else in the U-Net had to change. They add 1.2 million weights to the existing 23.3 million (4.9% of the total):
+
+<img src="static/unet_layer_shapes.png" alt="Table of all 22 layers of the U-Net with the shape of the data going in and coming out and the number of weights. The five text layers are marked in yellow" width="760">
+
+**Guidance makes the model listen more closely.** At each step, the model predicts the noise twice, with and without the description. The difference is what the description asks for, and it is multiplied by the guidance value. 1 means no extra push and 3 is the default. Higher values follow the text more strictly but give less varied faces. To make this possible, 10% of the training photos are shown without a caption.
+
+### What you need
+
+No new Python packages are needed for training: [requirements.txt](requirements.txt) is unchanged, and CLIP runs on plain PyTorch. You do need:
+
+| | Needed | Details |
+|---|---|---|
+| GPU | NVIDIA, 6 GB of memory or more | Training uses about 4.5 GB with the default batch size of 64 |
+| Memory | 8 GB | The 70,000 photos are kept in memory |
+| Disk | 28 GB | 1.1 GB is enough once the photos are prepared and the original download is deleted |
+| Face model | `artifacts/model_ckpt/ffhq_ema_ckpt_.pt` | It isn't in the Google Drive folder, so [train it first](#example-the-ffhq-face-model). To start from another model trained with this code, change `start_from` |
+| Captioned photos | [ffhq_captioned_1024](https://huggingface.co/datasets/data-archetype/ffhq_captioned_1024), 26 GB | FFHQ photos are for non-commercial use only |
+| CLIP | Nothing to do | The first run downloads it (605 MB) and keeps the text half (254 MB) |
+
+### Train it
+
+1. **Download the captioned photos.** The download tool is only needed for this step.
+
+   ```bash
+   pip install huggingface_hub
+   hf download data-archetype/ffhq_captioned_1024 --repo-type dataset --local-dir dataset/ffhq_captioned_1024
+   ```
+
+2. **Prepare them.** This makes the 64×64 photos, and cleans and shortens the captions. It took 27 minutes on a laptop, and continues where it stopped if you interrupt it.
 
    ```bash
    python src/Diffusion/pipeline/prepare_dataset.py
    ```
 
-3. Start training. The settings are in `Text_config` in [config/config.yaml](config/config.yaml). The first run downloads the text half of [CLIP](https://github.com/openai/CLIP) (605 MB).
+   The captions were written by AI models. Cleaning removes their guesses about race, ethnicity and health, and names on name tags, so the model doesn't learn those words.
+
+3. **Start training.** Run the same command again to continue after an interruption.
 
    ```bash
    python src/Diffusion/pipeline/train_text_pipeline.py
    ```
 
-After every checkpoint, the log shows how much the error grows when the model gets somebody else's caption. Around 0% means that it ignores the captions; the number should rise during training. Example images are saved in `fig/`.
+   The model is saved as `artifacts/model_ckpt/ffhq_text_ema_ckpt_.pt`. These options replace a setting for one run:
 
-Each saved model also contains its average colour error at 21 timesteps, measured on held-back photos. It is taken off every prediction. Without this, a 20,000-step test made faces that were clearly too dark.
+   | Option | Example | What it does |
+   |---|---|---|
+   | `--name` | `--name my_test` | The name of the saved files |
+   | `--steps` | `--steps 20000` | When to stop. The default is 200,000, but 20,000 already gives faces that follow the text |
+   | `--face-lr` | `--face-lr 0` | How fast the existing layers learn. 0 trains only the new text layers |
 
-### Small datasets
+4. **Check that it listens.** Every 2,000 steps, the log shows a line like this, and 8 test faces are saved in `fig/`:
 
-With fewer than about 5,000 images, a diffusion model can start [copying its training images](https://arxiv.org/abs/2310.02664), so compare your results with the originals.
+   ```
+   step 20000: the error is +6.00% with somebody else's caption and +2.53% without a caption
+   ```
+
+   The first number shows how much worse the model predicts when it gets the wrong caption. It should rise during training. If it stays around 0%, the model ignores the text.
+
+Training runs at about 8.5 steps per second on an RTX 5070 Ti and 9.5 on an RTX 4080 Super. With the tests after each save, 100,000 steps take about 3.6 hours on the RTX 5070 Ti.
+
+The other settings are in `Text_config` in [config/config.yaml](config/config.yaml):
+
+| Setting | Default | Notes |
+|---|---|---|
+| `lr` | 0.0002 | Learning rate of the new text layers |
+| `face_lr` | 0.00002 | Learning rate of the existing layers. Keep it low, so that the model doesn't forget how to draw faces |
+| `caption_mix` | 40% full, 20% medium, 20% short, 10% tags, 10% empty | Different lengths, so that both short and long descriptions work |
+| `held_back` | 2000 | Photos that are only used for the check in step 4 |
+| `guidance` | 3.0 | Used for the test faces |
+| `previews` | 8 descriptions | The test faces to draw |
+
+**Why all layers are trained.** Two tests of 20,000 steps on an RTX 4080 Super compared the options:
+
+| | Only the new text layers | All layers (default) |
+|---|---|---|
+| Error with somebody else's caption (higher is better) | +5.2% | **+6.0%** |
+| Time | 29 minutes | 38 minutes |
+
+Training all layers made the faces too dark at first. Each saved text model therefore contains its average colour error, measured on held-back photos, which is subtracted from every prediction.
+
+### Generate from a description
+
+Run this from inside the project folder:
+
+```python
+import torch
+from Diffusion.components.models import UNet
+from Diffusion.components.text import TEXT_DIM, GuidedModel, Tokenizer, load_text_encoder
+from Diffusion.pipeline.prediction_pipline import PredictionPipeline
+from Diffusion.utils.utils import save_images
+
+device = "cuda" if torch.cuda.is_available() else "cpu"
+model = UNet(device=device, text_dim=TEXT_DIM).to(device)
+weights = torch.load("artifacts/model_ckpt/ffhq_text_ema_ckpt_.pt", map_location=device)
+model.load_state_dict(weights)
+
+prompts = ["a man with a beard and glasses", "a young woman with red hair"]
+numbers, mask = Tokenizer()(prompts)
+with torch.no_grad():
+    words = load_text_encoder(device)(numbers.to(device))
+
+guided = GuidedModel(model, words, mask.to(device), guidance=3.0)
+images = PredictionPipeline(device=device).result(guided, len(prompts), sampler="dpm")
+save_images(images, "faces.png")
+```
+
+Write descriptions like the captions it learned from: the person, their hair, glasses or a hat, and their expression. Keep these limits in mind:
+
+- It only draws faces, at 64×64 pixels.
+- Small details, such as earrings or objects in the hands, are often missing.
+- It can copy mistakes from the AI-written captions.
 
 ## Performance
 
@@ -214,6 +326,8 @@ Measured on a CPU with 4 threads. Times per image are calculated from the time o
 2. **Learning to remove it.** A U-Net with 23 million parameters sees the noisy image and the timestep, and learns to predict the noise that was added.
 3. **Generating.** Starting from pure noise, the model removes a little of the predicted noise at each step until an image remains.
 
+A text model also reads a description at every step, see [How text gets into the model](#how-text-gets-into-the-model).
+
 | File | Purpose |
 |---|---|
 | [models.py](src/Diffusion/components/models.py), [custom.py](src/Diffusion/components/custom.py) | U-Net, attention blocks and weight averaging |
@@ -225,7 +339,8 @@ Measured on a CPU with 4 threads. Times per image are calculated from the time o
 | [trainer.py](src/Diffusion/components/trainer.py) | Training loop, checkpoints and resume |
 | [captions.py](src/Diffusion/components/captions.py) | Cleans and shortens the captions |
 | [text.py](src/Diffusion/components/text.py) | Turns captions into numbers with CLIP, and guides the sampling |
-| [text_trainer.py](src/Diffusion/components/text_trainer.py) | Training with captions |
+| [text_trainer.py](src/Diffusion/components/text_trainer.py), [train_text_pipeline.py](src/Diffusion/pipeline/train_text_pipeline.py) | Training with captions |
+| [prepare_dataset.py](src/Diffusion/pipeline/prepare_dataset.py) | Makes the 64×64 photos and captions for it |
 | [quality.py](src/Diffusion/utils/quality.py) | Noise, contrast and variety readings |
 | [app.py](app.py) | Web app |
 
@@ -251,6 +366,7 @@ Measured on a CPU with 4 threads. Times per image are calculated from the time o
 | [Towards Real-World Blind Face Restoration with Generative Facial Prior](https://arxiv.org/abs/2101.04061), Wang et al., 2021 | Enhancing faces in the web app |
 | [Learning Transferable Visual Models From Natural Language Supervision](https://arxiv.org/abs/2103.00020) (CLIP), Radford et al., 2021 | Reading captions |
 | [Classifier-Free Diffusion Guidance](https://arxiv.org/abs/2207.12598), Ho and Salimans, 2022 | Following captions more strictly |
+| [High-Resolution Image Synthesis with Latent Diffusion Models](https://arxiv.org/abs/2112.10752), Rombach et al., 2022 | Text layers in the U-Net (cross-attention) |
 | [Adding Conditional Control to Text-to-Image Diffusion Models](https://arxiv.org/abs/2302.05543) (ControlNet), Zhang et al., 2023 | Text layers that start at zero |
 
 ### Ideas to try next
