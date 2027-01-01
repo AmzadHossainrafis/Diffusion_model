@@ -178,7 +178,7 @@ With fewer than about 5,000 images, a diffusion model can start [copying its tra
 
 ## Text to image
 
-A text model draws the face you describe. These faces are from step 66,000 of the training. They use the 8 test descriptions in the settings and are not a selection of the best ones:
+A text model draws the face you describe. These faces are from the finished model, after 116,000 training steps. They use the 8 test descriptions in the settings and are not a selection of the best ones:
 
 <img src="static/text_to_image.png" alt="Eight generated faces, each above its description, such as a man with a beard and glasses, a young woman with red hair, and a woman wearing sunglasses" width="640">
 
@@ -252,7 +252,7 @@ No new Python packages are needed for training: [requirements.txt](requirements.
    step 20000: the error is +6.00% with somebody else's caption and +2.53% without a caption
    ```
 
-   The first number shows how much worse the model predicts when it gets the wrong caption. It should rise during training. If it stays around 0%, the model ignores the text.
+   The first number shows how much worse the model predicts when it gets the wrong caption. It should rise during training. If it stays around 0%, the model ignores the text. In the full training it reached +8.4% at step 116,000.
 
 Training runs at about 8.5 steps per second on an RTX 5070 Ti and 9.5 on an RTX 4080 Super. With the tests after each save, 100,000 steps take about 3.6 hours on the RTX 5070 Ti.
 
@@ -275,6 +275,18 @@ The other settings are in `Text_config` in [config/config.yaml](config/config.ya
 | Time | 29 minutes | 38 minutes |
 
 Training all layers made the faces too dark at first. Each saved text model therefore contains its average colour error, measured on held-back photos, which is subtracted from every prediction.
+
+**Learning text didn't make the faces worse.** This compares 5,000 generated faces with 20,000 real photos. A lower distance means that the faces are closer to real photos:
+
+| Faces from | Distance to real photos |
+|---|---|
+| Face model, before it learned text | 21.2 |
+| Text model, no description | 19.4 |
+| Text model, guidance 1 | 16.0 |
+| Text model, guidance 2 | **13.2** |
+| Other real photos, the best possible result | 3.4 |
+
+Guidance 3, the default, wasn't measured. The distance is calculated like the well-known FID score, but with a different version of the Inception network, so don't compare these numbers with FID scores from papers.
 
 ### Generate from a description
 
