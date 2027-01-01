@@ -2,12 +2,15 @@ import base64
 import io
 import os
 import random
+import re
 import threading
 import time
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 
 from flask import Flask, jsonify, render_template, request, send_from_directory
+from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 from Diffusion.pipeline.prediction_pipline import PredictionPipeline
 from Diffusion.utils.logger import logger
 from Diffusion.utils.paths import CONFIG_PATH, resolve_path
@@ -16,6 +19,13 @@ from Diffusion.utils.utils import read_config, save_images
 from Diffusion.components.colour_offset import remove_colour_offset
 from Diffusion.components.enhance import choose_enhancer, download_enhancer, enhance
 from Diffusion.components.models import *
+from Diffusion.components.text import (
+    TEXT_DIM,
+    GuidedModel,
+    Tokenizer,
+    download_text_encoder,
+    load_text_encoder,
+)
 
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
@@ -29,6 +39,9 @@ MODEL_LABELS = {
     "anime_face_ckpt": "Anime face",
     "flower": "Flowers",
 }
+# The same, but only listed if the file exists
+OPTIONAL_LABELS = {"ffhq_text_ema_ckpt_": "Face from a description"}
+# Used if there is no model that follows a description
 DEFAULT_MODEL = "anime_face_ckpt"
 
 # The newest generated images are kept in this folder, so they survive a restart.
@@ -45,6 +58,16 @@ STEP_CHOICES = {
 }
 DEFAULT_STEPS = "20"
 CHECK_STEPS = "20"
+# How strictly a text model follows the description. Form value -> label
+GUIDANCE_CHOICES = {
+    "1": "1 (loose, twice as fast)",
+    "2": "2",
+    "3": "3 (default)",
+    "6": "6 (strict)",
+}
+DEFAULT_GUIDANCE = "3"
+CHECK_DESCRIPTION = "a man with a beard and glasses"
+MAX_DESCRIPTION = 300  # characters, which is about as much as the model can read
 MAX_IMAGES = 10
 MAX_SEED = 2**32 - 1
 
@@ -58,6 +81,10 @@ last_checks = {}
 jobs = {}
 # Seconds to enhance one image: a guess until this computer has done it once
 enhance_seconds = {"GFPGAN": 8.0, "Real-ESRGAN": 3.0} if DEVICE == "cpu" else {}
+
+
+class TextReaderError(Exception):
+    """CLIP, which reads the descriptions, could not be downloaded."""
 
 
 class Job:
@@ -114,29 +141,48 @@ class Job:
 
 
 def model_label(name):
-    return MODEL_LABELS.get(name, name.replace("_", " ").strip().capitalize())
+    labels = {**MODEL_LABELS, **OPTIONAL_LABELS}
+    return labels.get(name, name.replace("_", " ").strip().capitalize())
+
+
+@lru_cache(maxsize=64)
+def has_text_layers(path, modified):
+    """Tells whether a checkpoint follows a description, without reading its weights."""
+    try:
+        weights = torch.load(path, map_location="cpu", mmap=True, weights_only=True)
+        return any(name.split(".")[0] in TEXT_LAYERS for name in weights)
+    except Exception:
+        return False  # load_model explains what is wrong with the file
 
 
 def find_models():
-    """Returns the available models as {name: {"label", "path", "modified"}}."""
+    """
+    Returns the available models as {name: {"label", "path", "modified", "text"}}. The ones
+    that follow a description come first.
+    """
     found = {p.stem: p for p in sorted(MODEL_DIR.glob("*.pt"))}
     names = [*MODEL_LABELS, *(name for name in found if name not in MODEL_LABELS)]
-    return {
-        name: {
+    models = {}
+    for name in names:
+        if name.endswith("_state"):  # saved training progress, not a model
+            continue
+        path = MODEL_DIR / f"{name}.pt"
+        # None if the file is missing
+        modified = found[name].stat().st_mtime if name in found else None
+        models[name] = {
             "label": model_label(name),
-            "path": MODEL_DIR / f"{name}.pt",
-            # None if the file is missing
-            "modified": found[name].stat().st_mtime if name in found else None,
+            "path": path,
+            "modified": modified,
+            "text": modified is not None and has_text_layers(path, modified),
         }
-        for name in names
-        if not name.endswith("_state")  # saved training progress, not a model
-    }
+    return dict(sorted(models.items(), key=lambda item: not item[1]["text"]))
 
 
 @lru_cache(maxsize=8)
 def load_model(path, modified):
     """Loads a model once. `modified` makes a retrained file load again."""
-    model = UNet(device=DEVICE).to(DEVICE)
+    text_dim = TEXT_DIM if has_text_layers(path, modified) else None
+    model = UNet(device=DEVICE, text_dim=text_dim).to(DEVICE)
     try:
         weights = torch.load(path, map_location=DEVICE)
     except Exception as e:
@@ -153,6 +199,27 @@ def load_model(path, modified):
     return model
 
 
+@lru_cache(maxsize=1)
+def load_text_reader():
+    return Tokenizer(), load_text_encoder(DEVICE)
+
+
+def read_description(description, n, job):
+    """Returns the word vectors and the mask for n images, and whether the end was cut off."""
+    try:
+        download_once("CLIP, which reads the description", download_text_encoder, job)
+    except Exception as e:
+        logger.exception("Could not download CLIP")
+        raise TextReaderError(
+            "CLIP, which reads the description, could not be downloaded. Check the internet "
+            "connection and try again. The server log has the details."
+        ) from e
+    tokenizer, encoder = load_text_reader()
+    numbers, mask = tokenizer([description])
+    words = encoder(numbers.to(DEVICE))
+    return words.expand(n, -1, -1), mask.to(DEVICE).expand(n, -1), bool(mask.all())
+
+
 def to_data_url(image):
     buffer = io.BytesIO()
     save_images(image[None], buffer, format="PNG", padding=0)
@@ -164,11 +231,24 @@ def count_steps(steps):
     return STEP_CHOICES[steps][1].get("sample_steps", pipeline.noise_steps - 1)
 
 
-def generate(model, n, steps, seed, job=None):
-    """Generates images and returns everything the page shows about them."""
+def generate(model, n, steps, seed, job=None, description="", guidance=DEFAULT_GUIDANCE):
+    """
+    Generates images and returns everything the page shows about them. The description and
+    the guidance are only used by models that follow a description.
+    """
     job = job or Job(loads=1, steps=count_steps(steps))
     job.begin("load")
     network = load_model(model["path"], model["modified"])
+    about = {"title": model["label"]}
+    if model["text"]:
+        words, mask, cut = read_description(description, n, job)
+        network = GuidedModel(network, words, mask, float(guidance))
+        about = {
+            "title": description,
+            "description": description,
+            "guidance": guidance,
+            "cut": cut,
+        }
     job.finish("load")
     with generate_lock:
         job.begin("step")
@@ -181,7 +261,9 @@ def generate(model, n, steps, seed, job=None):
         finally:
             hook.remove()
     return {
-        "label": model["label"],
+        **about,
+        # For the names of downloaded images
+        "file_name": re.sub("[^a-z0-9]+", "-", about["title"].lower())[:60].strip("-") or "image",
         "pixels": images,
         "images": [to_data_url(image) for image in images],
         "quality": assess(images),
@@ -191,8 +273,8 @@ def generate(model, n, steps, seed, job=None):
     }
 
 
-def prepare_enhancer(name, job):
-    """Downloads the enhancer the first time it is used."""
+def download_once(name, download, job):
+    """Runs a download that does nothing if the files exist, and shows its progress."""
 
     start = time.perf_counter()
 
@@ -202,7 +284,7 @@ def prepare_enhancer(name, job):
 
     with download_lock:
         try:
-            download_enhancer(name, report)
+            download(report)
         finally:
             job.download, job.download_left = "", 0.0
 
@@ -232,16 +314,28 @@ def recent_files():
     return sorted(RECENT_DIR.glob("[0-9]*-*-*-[01]-*.png"), reverse=True)
 
 
-def save_recent(images, model_name, seed, enhanced):
+def save_recent(images, model_name, seed, enhanced, description=""):
     """Saves the newest images for the page and deletes the ones they push out."""
+    info = PngInfo()
+    if description:
+        info.add_itxt("Description", description)
     RECENT_DIR.mkdir(parents=True, exist_ok=True)
     now = time.time_ns()
     for i, image in enumerate(images[:MAX_RECENT]):
         # The names sort by age. Counting down keeps the images of one batch in order.
         name = f"{now}-{MAX_RECENT - i}-{seed}-{enhanced:d}-{model_name}.png"
-        save_images(image[None], RECENT_DIR / name, padding=0)
+        save_images(image[None], RECENT_DIR / name, pnginfo=info, padding=0)
     for old in recent_files()[MAX_RECENT:]:
         old.unlink(missing_ok=True)
+
+
+def saved_description(path):
+    """Returns the description that save_recent stored in an image, or ""."""
+    try:
+        with Image.open(path) as image:
+            return image.info.get("Description", "")
+    except OSError:
+        return ""
 
 
 def find_recent():
@@ -252,7 +346,7 @@ def find_recent():
         recent.append(
             {
                 "file": path.name,
-                "label": model_label(model_name),
+                "label": saved_description(path) or model_label(model_name),
                 "seed": seed,
                 "enhanced": enhanced == "1",
             }
@@ -265,7 +359,9 @@ def check_model(model, job=None):
     if model["modified"] is None:
         return {"ok": False, "message": "File is missing"}
     try:
-        result = generate(model, n=2, steps=CHECK_STEPS, seed=0, job=job)
+        result = generate(
+            model, n=2, steps=CHECK_STEPS, seed=0, job=job, description=CHECK_DESCRIPTION
+        )
     except Exception as e:
         logger.exception(f"Check failed for {model['path']}")
         reason = str(e).strip().splitlines()[0][:150] if str(e).strip() else type(e).__name__
@@ -285,8 +381,11 @@ def render_page(**context):
         for name, check in last_checks.items()
         if name in models and check["modified"] == models[name]["modified"]
     }
+    first = next(iter(models))
     form = {
-        "model": DEFAULT_MODEL,
+        "model": first if models[first]["text"] else DEFAULT_MODEL,
+        "description": "",
+        "guidance": DEFAULT_GUIDANCE,
         "number": 4,
         "steps": DEFAULT_STEPS,
         "seed": "",
@@ -301,6 +400,8 @@ def render_page(**context):
         max_recent=MAX_RECENT,
         form=form,
         step_choices={value: label for value, (label, _) in STEP_CHOICES.items()},
+        guidance_choices=GUIDANCE_CHOICES,
+        max_description=MAX_DESCRIPTION,
         max_images=MAX_IMAGES,
         max_seed=MAX_SEED,
         limits={"noise": MAX_NOISE, "contrast": MIN_CONTRAST, "variety": MIN_VARIETY},
@@ -320,6 +421,19 @@ def predict():
     model = find_models().get(name)
     if model is None:
         return render_page(error="Select an image type."), 400
+
+    # Only models that follow a description use these two.
+    description = guidance = ""
+    if model["text"]:
+        description = " ".join(request.form.get("description", "").split())
+        if not description:
+            return render_page(error="Describe the face you want."), 400
+        if len(description) > MAX_DESCRIPTION:
+            error = f"Shorten the description to {MAX_DESCRIPTION} characters."
+            return render_page(error=error), 400
+        guidance = request.form.get("guidance", DEFAULT_GUIDANCE)
+        if guidance not in GUIDANCE_CHOICES:
+            return render_page(error="Select the guidance."), 400
 
     n = request.form.get("number", type=int)
     if n is None or not 1 <= n <= MAX_IMAGES:
@@ -344,11 +458,11 @@ def predict():
     job_id = request.form.get("job")
     jobs[job_id] = job = Job(1, count_steps(steps), n if enhancer else 0, enhancer)
     try:
-        result = generate(model, n, steps, seed, job)
+        result = generate(model, n, steps, seed, job, description, guidance)
         if enhancer:
             # The original images are still worth showing if this fails.
             try:
-                prepare_enhancer(enhancer, job)
+                download_once(enhancer, partial(download_enhancer, enhancer), job)
                 result["enhanced"] = enhance_images(result["pixels"], enhancer, job)
             except Exception as e:
                 logger.exception(f"Could not enhance images with {enhancer}")
@@ -358,9 +472,11 @@ def predict():
                 result["enhance_error"] = f"{enhancer} could not enhance the images. {reason}"
         try:
             best = result.get("enhanced", result)["pixels"]
-            save_recent(best, name, seed, enhanced="enhanced" in result)
+            save_recent(best, name, seed, "enhanced" in result, description)
         except OSError:
             logger.exception(f"Could not save the images in {RECENT_DIR}")
+    except TextReaderError as e:
+        return render_page(error=str(e)), 503
     except Exception:
         logger.exception(f"Could not generate images with {model['path']}")
         error = f"The {model['label']} model could not generate images. See the server log."

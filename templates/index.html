@@ -35,9 +35,24 @@
             <label for="model">Image type</label>
             <select id="model" name="model">
             {% for name, model in models.items() %}
-                <option value="{{ name }}"{% if name == form.model %} selected{% endif %}>{{ model.label }}{% if model.modified is none %} (file missing){% endif %}</option>
+                <option value="{{ name }}"{% if name == form.model %} selected{% endif %}{% if model.text %} data-text{% endif %}>{{ model.label }}{% if model.modified is none %} (file missing){% endif %}</option>
             {% endfor %}
             </select>
+
+            {% set reads_text = form.model in models and models[form.model].text %}
+            <div id="text-options"{% if not reads_text %} hidden{% endif %}>
+                <label for="description">Description</label>
+                <textarea id="description" name="description" rows="3" maxlength="{{ max_description }}" placeholder="a smiling woman with red hair" aria-describedby="description-note"{% if reads_text %} required{% endif %}>{{ form.description }}</textarea>
+                <p id="description-note" class="note">Describe a face: age, hair, glasses, a hat, a smile.</p>
+
+                <label for="guidance">Guidance</label>
+                <select id="guidance" name="guidance" aria-describedby="guidance-note">
+                {% for value, label in guidance_choices.items() %}
+                    <option value="{{ value }}"{% if value == form.guidance %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+                </select>
+                <p id="guidance-note" class="note">Higher follows the description more strictly, but the faces vary less.</p>
+            </div>
 
             <label for="number">Number of images</label>
             <input type="number" id="number" name="number" min="1" max="{{ max_images }}" value="{{ form.number }}" required>
@@ -66,9 +81,12 @@
             <p class="empty bad" role="alert">{{ error }}</p>
         {% elif result %}
             <div class="output-head">
-                <h2>{{ result.label }}</h2>
-                <p>{{ "%.1f"|format(result.seconds) }} seconds. Steps: {{ result.steps }}. Seed: {{ result.seed }}.</p>
+                <h2>{{ result.title }}</h2>
+                <p>{{ "%.1f"|format(result.seconds) }} seconds. Steps: {{ result.steps }}. {% if result.guidance %}Guidance: {{ result.guidance }}. {% endif %}Seed: {{ result.seed }}.</p>
             </div>
+            {% if result.cut %}
+            <p class="bad">The description is too long for the model, so it ignored the end.</p>
+            {% endif %}
             {% if result.enhance_error %}
             <p class="bad" role="alert">{{ result.enhance_error }}</p>
             {% endif %}
@@ -80,8 +98,8 @@
             <div class="images enhanced">
             {% for image in result.enhanced.images %}
                 <figure>
-                    <img src="{{ image }}" alt="{{ result.label }}, enhanced image {{ loop.index }}">
-                    <a class="download" download="{{ result.label|lower|replace(' ', '-') }}-seed-{{ result.seed }}-enhanced-{{ loop.index }}.png" aria-label="Download enhanced image {{ loop.index }}">Download</a>
+                    <img src="{{ image }}" alt="{{ result.title }}, enhanced image {{ loop.index }}">
+                    <a class="download" download="{{ result.file_name }}-seed-{{ result.seed }}-enhanced-{{ loop.index }}.png" aria-label="Download enhanced image {{ loop.index }}">Download</a>
                 </figure>
             {% endfor %}
             </div>
@@ -89,11 +107,11 @@
             {% endif %}
             <div class="images">
             {% for image in result.images %}
-                <img src="{{ image }}" alt="{{ result.label }}, image {{ loop.index }}">
+                <img src="{{ image }}" alt="{{ result.title }}, image {{ loop.index }}">
             {% endfor %}
             </div>
             {{ quality_list(result.quality) }}
-            <p class="hint">{% if result.enhanced %}The readings are for the original images, because the enhanced ones contain detail that your model did not make. They{% else %}These readings{% endif %} catch broken output: noise above {{ limits.noise }}, contrast below {{ limits.contrast }} or variety below {{ limits.variety }}. Judge by eye whether the pictures look right. To get the same images again, use the same seed, steps and number of images.</p>
+            <p class="hint">{% if result.enhanced %}The readings are for the original images, because the enhanced ones contain detail that your model did not make. They{% else %}These readings{% endif %} catch broken output: noise above {{ limits.noise }}, contrast below {{ limits.contrast }} or variety below {{ limits.variety }}. Judge by eye whether the pictures look right. To get the same images again, use the same {% if result.description %}description, guidance, {% endif %}seed, steps and number of images.</p>
         {% else %}
             <p class="empty">Your images will appear here.</p>
         {% endif %}
@@ -134,6 +152,7 @@
                     <p class="file">{{ model.path.name }}</p>
                     {% if check %}
                     <p class="status {{ 'good' if check.ok else 'bad' }}">{{ check.message }}</p>
+                    {% if check.description %}<p class="file">Asked for: {{ check.description }}</p>{% endif %}
                     {% if check.quality %}{{ quality_list(check.quality) }}{% endif %}
                     {% elif model.modified is none %}
                     <p class="status bad">File is missing</p>
@@ -247,6 +266,23 @@ function showTimeLeft(form, job) {
     setInterval(ask, 2000);
 }
 
+// Show the description only for models that can follow one.
+function showTextOptions() {
+    var option = document.getElementById("model").selectedOptions[0];
+    var readsText = Boolean(option) && option.hasAttribute("data-text");
+    document.getElementById("text-options").hidden = !readsText;
+    document.getElementById("description").required = readsText;
+}
+document.getElementById("model").addEventListener("change", showTextOptions);
+
+// Enter generates, as in the other fields. Shift+Enter starts a new line.
+document.getElementById("description").addEventListener("keydown", function (event) {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        this.form.querySelector("button.primary").click();
+    }
+});
+
 // The page already contains the images, so each download link reuses the one above it.
 document.querySelectorAll(".download").forEach(function (link) {
     link.href = link.parentNode.querySelector("img").src;
@@ -271,6 +307,7 @@ document.querySelectorAll("form[data-busy]").forEach(function (form) {
 // Reset the page if the browser restores it with the Back button.
 window.addEventListener("pageshow", function (event) {
     if (event.persisted) { location.reload(); }
+    showTextOptions();  // a reload can keep another image type selected
 });
 </script>
 </body>

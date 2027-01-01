@@ -124,6 +124,7 @@ label {
 
 input,
 select,
+textarea,
 button {
     border: 1px solid var(--line);
     border-radius: 8px;
@@ -133,10 +134,18 @@ button {
 }
 
 input,
-select {
+select,
+textarea {
     background: var(--field);
     padding: 0 12px;
     width: 100%;
+}
+
+textarea {
+    display: block;
+    line-height: 1.4;
+    padding: 10px 12px;
+    resize: vertical;
 }
 
 /* Browsers add their own space inside a select. */
@@ -144,9 +153,17 @@ select {
     padding-left: 8px;
 }
 
-input::placeholder {
+input::placeholder,
+textarea::placeholder {
     color: var(--muted);
     opacity: 1;
+}
+
+.note {
+    color: var(--muted);
+    font-size: 0.85rem;
+    line-height: 1.4;
+    margin-top: 6px;
 }
 
 .option {
@@ -305,6 +322,12 @@ button:disabled {
 
 .download:hover {
     border-color: var(--ink);
+}
+
+/* A description can contain one very long word. */
+.output-head h2 {
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .output-head h3 {

@@ -210,6 +210,11 @@ class GuidedModel(nn.Module):
     def forward(self, x, t):
         if self.guidance == 1:
             return self.model(x, t, self.text, self.text_mask)
+        if x.device.type == "cpu":
+            # One after the other, which needs half the memory and is no slower on a CPU.
+            with_text = self.model(x, t, self.text, self.text_mask)
+            without_text = self.model(x, t)
+            return without_text + self.guidance * (with_text - without_text)
         both = self.model(
             torch.cat([x, x]),
             torch.cat([t, t]),

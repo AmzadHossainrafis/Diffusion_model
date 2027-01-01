@@ -35,7 +35,7 @@ def plot_images(images):
     plt.show()
 
 
-def save_images(images, path, format=None, **kwargs):
+def save_images(images, path, format=None, pnginfo=None, **kwargs):
     """
     Saves a grid of images as a single image file.
 
@@ -49,12 +49,14 @@ def save_images(images, path, format=None, **kwargs):
                                C is the number of channels, H is the height, and W is the width.
         path (str or file object): Where the image will be saved.
         format (str, optional): The image format. Required when path is a file object.
+        pnginfo (PIL.PngImagePlugin.PngInfo, optional): Text to store in a PNG file.
         **kwargs: Additional keyword arguments passed to torchvision.utils.make_grid function.
     """
     grid = torchvision.utils.make_grid(images, **kwargs)
     ndarr = grid.permute(1, 2, 0).to("cpu").numpy()
     im = Image.fromarray(ndarr)
-    im.save(path, format=format)
+    extra = {} if pnginfo is None else {"pnginfo": pnginfo}
+    im.save(path, format=format, **extra)
 
 
 def read_config(config_path):

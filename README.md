@@ -14,7 +14,7 @@ The banner is real output: the flower model turning random noise (t=999) into a 
 - **Memory-efficient training.** Attention uses PyTorch's optimized implementation, so training needs about a fifth of the memory per image.
 - **Text to image.** Five small extra layers teach a finished face model to follow a description, in a few hours of training.
 - **Modern training loop.** Mixed precision, `torch.compile`, learning rate warmup, averaged (EMA) weights, dropout and exact resume.
-- **Web app.** Generate images, compare settings, and check that each model works.
+- **Web app.** Generate images, describe the face you want, compare settings, and check that each model works.
 - **Runs without a GPU.** The web app falls back to the CPU, and a [Docker image](#docker) is ready to use.
 
 ## Results
@@ -82,9 +82,10 @@ docker build -t diffusion-model .
 
 ## Web app
 
-<img src="static/web_app.png" alt="The web app, showing four faces from the FFHQ model enhanced with GFPGAN, each with a download button, and the 64×64 originals below them" width="800">
+<img src="static/web_app.png" alt="The web app with the description: a man with a beard and glasses. It shows four matching faces enhanced with GFPGAN, each with a download button, and the 64×64 originals below them" width="800">
 
 - **Generate images:** choose the image type, number of images, steps and seed. The same seed and settings give the same images again. 20 steps is the fast default; the other choices use older, slower methods. A countdown shows the time left.
+- **Describe a face:** choose **Face from a description** and type what you want to see, up to 300 characters. **Guidance** sets how strictly the faces follow it. This needs a [text model](#text-to-image). The first time, the app downloads CLIP (605 MB), which reads the description.
 - **Enhance them:** tick **Enhance** to get a larger, sharper copy of each image, shown above the originals. **Download** saves it as a full-size PNG. Photos of faces go through [GFPGAN](https://github.com/TencentARC/GFPGAN) (512×512) and everything else through [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (256×256). The weights (349 MB and 67 MB) download the first time you use each one.
 - **Check your models:** loads each model and generates two test images. Every checkpoint in `artifacts/model_ckpt/` is listed, including ones you train yourself.
 - **Recently generated:** the last 6 images stay on the page, also after a restart. They are kept in `artifacts/recent/`.
@@ -127,32 +128,148 @@ save_images(images, "flowers.png")
 
 ## Train on your own images
 
-1. **Add your images** in a subfolder of `dataset/images/`. The subfolder is required, but its name doesn't matter.
+There are two kinds of training. Start with the first one. The second one is optional and continues from its result:
+
+| | What you need | What the model does |
+|---|---|---|
+| [Images only](#train-with-images-only) | A folder of images | Draws random images like yours |
+| [Images and captions](#add-your-own-captions) | The same images, each with a description | Draws what you describe |
+
+Both need an NVIDIA GPU. The images can have any size, but training shrinks them to 64×64 pixels, and the model always draws at that size.
+
+### Choose your images
+
+- **Use one kind of subject,** such as only faces or only flowers. The more the images have in common, the easier they are to learn.
+- **Collect as many as you can.** With fewer than about 5,000, the model can start [copying its training images](https://arxiv.org/abs/2310.02664), so compare your results with the originals.
+- **Keep the subject large and in the middle.** Wide and tall images are cropped to a square around the centre, and small details disappear at 64×64.
+- **Turn sideways phone photos upright and save them again.** Phones often store only a note about the rotation, which training with images only ignores.
+
+### Train with images only
+
+1. **Put your images in a new folder,** inside at least one subfolder. Subfolder names don't matter, and all images are used together.
 
    ```
-   dataset/images/flowers/0001.jpg
-   dataset/images/flowers/0002.jpg
+   dataset/my_images/photos/0001.jpg
+   dataset/my_images/photos/0002.jpg
    ```
 
-2. **Edit [config/config.yaml](config/config.yaml).** Give each new model its own `train_name`.
+   JPG, PNG, WebP, BMP and TIFF files work. HEIC photos from an iPhone must be converted first.
 
-   | Setting | Default | Notes |
+2. **Edit [config/config.yaml](config/config.yaml).** Always change the first two settings:
+
+   | Setting | Change it to | Why |
    |---|---|---|
-   | `train_name` | `ffhq` | Used in the checkpoint file names |
-   | `batch_size` | 64 | Lower it if the GPU runs out of memory |
-   | `train_steps` | 500000 | Number of batches, whatever the dataset size |
-   | `dropout` | 0.05 | About 0.05 for large datasets, 0.25 for small ones |
-   | `flip` | 0.5 | Set to 0 if your images contain text |
-   | `compile` | True | The first step is slow. Turn it off if it doesn't speed up your GPU |
-   | `resume` | True | Continues the last run with the same `train_name` |
+   | `train_name` | `my_images` | The name of the saved files. With the old name, training continues the old model and replaces its file |
+   | `dataset` | `dataset/my_images/` | The folder from step 1, without the subfolder |
+   | `train_steps` | 2000 for a first test | See [How long to train](#how-long-to-train) |
+   | `dropout` | 0.25 for a small dataset | Makes copying the training images less likely. Keep 0.05 for large datasets |
+   | `flip` | 0 if left and right matter | Otherwise half of the images are mirrored, which makes text unreadable |
+   | `batch_size` | 32 if the GPU runs out of memory | The default is 64 |
+   | `compile` | False if it doesn't speed up training | It speeds up most steps, but the first one is slow |
 
-3. **Start training.** This needs an NVIDIA GPU.
+   `train_name` and `dataset` appear twice in the file. Change the ones under `Train_config`.
+
+3. **Start training.**
 
    ```bash
    python src/Diffusion/pipeline/train_pipeline.py
    ```
 
-All images are resized and loaded into memory first, which takes about 1.2 GB per 100,000 images. The model is then saved to `artifacts/model_ckpt/` every 2,000 steps and appears in the web app. Run the same command again to continue after an interruption.
+   All images are loaded into memory first, which takes about 1.2 GB per 100,000 images.
+
+4. **Look at the results.** Every 2,000 steps, and at the end, the model is saved as `artifacts/model_ckpt/my_images_ema_ckpt_.pt`. Open the [web app](#web-app) and choose **My images ema ckpt** to generate images with it.
+
+To continue after an interruption, run the same command again. For photos of faces, start `train_name` with `ffhq`, `celeba` or `humanface`, and **Enhance** in the web app uses the enhancer made for faces.
+
+### How long to train
+
+`train_steps` counts batches, so it doesn't depend on the number of images. Start with a test of 2,000 steps to see that everything works. Then raise `train_steps` and run the command again: it continues where it stopped.
+
+| Steps | Time on an RTX 4080 Super | Use |
+|---|---|---|
+| 2,000 | 3 minutes | A test. Don't expect good images yet |
+| 100,000 | 2.6 hours | A good first goal |
+| 500,000 | 13 hours | The FFHQ face model below |
+
+Stop when new images no longer look better. With a small dataset, also stop when they start to look like copies of your photos. Each save replaces the last one, so to compare later, copy the model file now and then under a new name, such as `my_images_100000.pt`. The web app lists every copy.
+
+### Add your own captions
+
+This teaches the model from the previous section to follow descriptions. [Text to image](#text-to-image) explains how it works.
+
+1. **Write one caption per image,** in a text file with the same name. Describe what is visible, in the same style every time. Write in English, because CLIP learned mostly from English text.
+
+   ```
+   my_photos/0001.jpg
+   my_photos/0001.txt      a smiling woman with red hair and glasses
+   ```
+
+2. **Prepare the dataset.** Save this as `prepare_my_images.py` in the project folder, change the two folders if needed, and run it with `python prepare_my_images.py`:
+
+   ```python
+   import json
+   import random
+   from pathlib import Path
+   from PIL import Image, ImageOps
+   from Diffusion.components.captions import shorten_caption
+
+   source = Path("my_photos")
+   target = Path("dataset/my_captioned_images")
+
+   types = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff")
+   photos = sorted(p for p in source.rglob("*") if p.suffix.lower() in types)
+   missing = [str(p) for p in photos if not p.with_suffix(".txt").is_file()]
+   if missing:
+       raise SystemExit(f"{len(missing)} images have no caption, such as {missing[0]}")
+   random.Random(0).shuffle(photos)  # so that the images held back for testing are a fair mix
+
+   (target / "images").mkdir(parents=True)
+   with open(target / "captions.jsonl", "w", encoding="utf-8") as file:
+       for i, photo in enumerate(photos):
+           image = ImageOps.exif_transpose(Image.open(photo)).convert("RGB")
+           image = ImageOps.fit(image, (64, 64), Image.Resampling.LANCZOS)
+           image.save(target / f"images/{i:06d}.png")
+           full = photo.with_suffix(".txt").read_text(encoding="utf-8").strip()
+           short, medium, tags = shorten_caption(full, random.Random(i))
+           line = {"file": f"images/{i:06d}.png", "full": full, "medium": medium, "short": short, "tags": tags}
+           file.write(json.dumps(line, ensure_ascii=False) + "\n")
+   print(f"{len(photos)} images are ready in {target}")
+   ```
+
+   It turns phone photos upright and makes shorter versions of each caption, so that the model also learns from short descriptions. The shorter versions only work for descriptions of people. Other captions are used in full every time. To run it again, delete the target folder first.
+
+3. **Edit `Text_config`** in [config/config.yaml](config/config.yaml):
+
+   | Setting | Change it to | Why |
+   |---|---|---|
+   | `train_name` | `my_text` | The name of the saved files |
+   | `start_from` | `artifacts/model_ckpt/my_images_ema_ckpt_.pt` | The model you trained with images only. If your photos show faces and you have the FFHQ face model, you can keep that one and skip the first training |
+   | `dataset` | `dataset/my_captioned_images/` | The folder from step 2 |
+   | `held_back` | About 10% of your images, at most 2000 | These are only used for testing. Below about 500, the test results are less reliable |
+   | `train_steps` | 20000 for a first test | This was enough for the face model to follow the text |
+   | `previews` | Descriptions like your captions | One test image of each is saved in `fig/` every 2,000 steps |
+
+4. **Start training,** and check the results as described in [Train it](#train-it), step 4. The finished model is `artifacts/model_ckpt/my_text_ema_ckpt_.pt`, and the web app shows a description box for it.
+
+   ```bash
+   python src/Diffusion/pipeline/train_text_pipeline.py
+   ```
+
+If you already have captions, do steps 1 and 2 first. Then use `dataset/my_captioned_images/` as the `dataset` of both kinds of training, so that you need only one folder.
+
+Text training was only tested with faces. Other subjects use the same code, but the results are unknown.
+
+### If training doesn't start
+
+| Message | What to do |
+|---|---|
+| `Couldn't find any class folder` | Put the images in a subfolder of the `dataset` folder |
+| `Found no valid file for the classes` | Delete the empty subfolder it names, or convert its images to JPG or PNG |
+| `cannot identify image file` | Delete the damaged image it names |
+| `image file is truncated` | An image was only partly copied. The message doesn't name it, so copy your images again |
+| `CUDA out of memory` | Lower `batch_size` |
+| `don't match captions.jsonl` | Images were added or removed after step 2. Delete the folder and prepare it again |
+| `held_back is ..., but there are ... images` | Lower `held_back`. At least one full batch must remain for training |
 
 ### Example: the FFHQ face model
 
@@ -172,10 +289,6 @@ python src/Diffusion/pipeline/train_pipeline.py
 | Speed | 10.8 steps per second (about 690 images per second) |
 | Time | 13 hours |
 
-### Small datasets
-
-With fewer than about 5,000 images, a diffusion model can start [copying its training images](https://arxiv.org/abs/2310.02664), so compare your results with the originals.
-
 ## Text to image
 
 A text model draws the face you describe. These faces are from the finished model, after 116,000 training steps. They use the 8 test descriptions in the settings and are not a selection of the best ones:
@@ -184,7 +297,7 @@ A text model draws the face you describe. These faces are from the finished mode
 
 It starts as the FFHQ face model above, which already draws good faces but can't be told what to draw. Training adds the missing part: listening to text.
 
-The web app can't use a text model yet: it lists the file, but shows an error for it. Until then, [generate from Python](#generate-from-a-description).
+Use it in the [web app](#web-app) or [from Python](#generate-from-a-description). Every text model in `artifacts/model_ckpt/` gets a description box in the web app.
 
 ### How text gets into the model
 
@@ -216,6 +329,8 @@ No new Python packages are needed for training: [requirements.txt](requirements.
 | CLIP | Nothing to do | The first run downloads it (605 MB) and keeps the text half (254 MB) |
 
 ### Train it
+
+These steps use the FFHQ photos. To use your own photos and captions, follow [Add your own captions](#add-your-own-captions) instead.
 
 1. **Download the captioned photos.** The download tool is only needed for this step.
 
