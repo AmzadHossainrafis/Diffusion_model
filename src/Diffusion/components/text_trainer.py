@@ -2,7 +2,7 @@ import copy
 import os
 
 import torch
-from Diffusion.components.colour_offset import remove_colour_offset
+from Diffusion.components.colour_offset import measure_colour_offset
 from Diffusion.components.models import TEXT_LAYERS
 from Diffusion.components.text import GuidedModel
 from Diffusion.components.trainer import Trainer
@@ -60,18 +60,22 @@ class TextTrainer(Trainer):
     def predict_noise(self, x_t, t, labels):
         return self.model(x_t, t, *self.read_captions(labels))
 
+    def finished_model(self):
+        """Returns a copy of the model that doesn't make images too dark or too bright."""
+        model = copy.deepcopy(super().finished_model()).eval()
+        model.colour_offset = measure_colour_offset(
+            model, self.diffusion.alpha_hat, self.held_back[0][:512]
+        )
+        return model
+
     def after_save(self, step):
-        model = self.Ema_model if self.ema else self.model
-        was_training = model.training
-        model.eval()
-        wrong, none = self.test_captions(model)
+        wrong, none = self.test_captions(self.saved_model)
         logger.info(
             f"step {step}: the error is {wrong:+.2%} with somebody else's caption "
             f"and {none:+.2%} without a caption"
         )
         if self.config["previews"]:
-            self.draw_previews(model, step)
-        model.train(was_training)
+            self.draw_previews(self.saved_model, step)
 
     @torch.no_grad()
     def test_captions(self, model, count=512):
@@ -117,8 +121,6 @@ class TextTrainer(Trainer):
         """Draws one image per preview caption, always from the same starting noise."""
         captions = self.config["previews"]
         text, mask = self.read_captions(self.tokenizer(captions))
-        model = copy.deepcopy(model)
-        remove_colour_offset(model, self.diffusion.alpha_hat)
         guided = GuidedModel(model, text, mask, self.config["guidance"])
         with torch.random.fork_rng():  # the training itself stays repeatable
             torch.manual_seed(0)

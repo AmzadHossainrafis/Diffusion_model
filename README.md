@@ -190,6 +190,8 @@ This continues from a finished face model and trains it on photos with captions,
 
 After every checkpoint, the log shows how much the error grows when the model gets somebody else's caption. Around 0% means that it ignores the captions; the number should rise during training. Example images are saved in `fig/`.
 
+Each saved model also contains its average colour error at 21 timesteps, measured on held-back photos. It is taken off every prediction. Without this, a 20,000-step test made faces that were clearly too dark.
+
 ### Small datasets
 
 With fewer than about 5,000 images, a diffusion model can start [copying its training images](https://arxiv.org/abs/2310.02664), so compare your results with the originals.
@@ -218,7 +220,7 @@ Measured on a CPU with 4 threads. Times per image are calculated from the time o
 | [noise_sheduler.py](src/Diffusion/components/noise_sheduler.py) | Noise schedule and DDPM sampling |
 | [dpm_solver.py](src/Diffusion/components/dpm_solver.py) | DPM-Solver++ sampling, the fastest method |
 | [ddim.py](src/Diffusion/components/ddim.py) | DDIM sampling |
-| [colour_offset.py](src/Diffusion/components/colour_offset.py) | Stops a model from tinting its images |
+| [colour_offset.py](src/Diffusion/components/colour_offset.py) | Stops a model from tinting its images or making them too dark |
 | [enhance.py](src/Diffusion/components/enhance.py) | Enlarges images with GFPGAN or Real-ESRGAN |
 | [trainer.py](src/Diffusion/components/trainer.py) | Training loop, checkpoints and resume |
 | [captions.py](src/Diffusion/components/captions.py) | Cleans and shortens the captions |

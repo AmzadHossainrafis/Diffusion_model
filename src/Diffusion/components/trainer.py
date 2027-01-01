@@ -105,11 +105,16 @@ class Trainer:
     def after_save(self, step):
         """Called after every checkpoint. Does nothing here; see TextTrainer."""
 
+    def finished_model(self):
+        """Returns the model to save: the averaged (EMA) one if enabled, or the raw one."""
+        return self.Ema_model if self.ema else self.model
+
     def save_checkpoint(self, ckpt_dir):
-        """Saves the averaged (EMA) weights if enabled, otherwise the raw weights."""
-        model, suffix = (self.Ema_model, "_ema") if self.ema else (self.model, "")
+        """Saves the finished model, which after_save can use as self.saved_model."""
+        self.saved_model = self.finished_model()
+        suffix = "_ema" if self.ema else ""
         name = f"{self.config['train_name']}{suffix}_ckpt_.pt"
-        self.save_file(model.state_dict(), os.path.join(ckpt_dir, name))
+        self.save_file(self.saved_model.state_dict(), os.path.join(ckpt_dir, name))
 
     @staticmethod
     def save_file(data, path):

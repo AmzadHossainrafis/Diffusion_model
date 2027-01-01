@@ -56,6 +56,9 @@ class UNet(nn.Module):
         self.up3 = Up(128, 64, dropout=dropout)
         self.sa6 = SelfAttention(64, 64)
         self.outc = nn.Conv2d(64, c_out, kernel_size=1)
+        # The average error of each colour channel at every timestep, which is taken off the
+        # prediction. None if it wasn't measured, see measure_colour_offset.
+        self.register_buffer("colour_offset", None)
 
         # One text layer after each self-attention layer, except the last: at 64x64 it would
         # cost the most and matter the least.
@@ -66,6 +69,14 @@ class UNet(nn.Module):
             self.ca3 = CrossAttention(256, text_dim)
             self.ca4 = CrossAttention(128, text_dim)
             self.ca5 = CrossAttention(64, text_dim)
+
+    def load_state_dict(self, weights, *args, **kwargs):
+        """Loads a checkpoint, with its colour offset if it has one."""
+        offset = weights.get("colour_offset")
+        if offset is not None:
+            offset = torch.zeros_like(offset, device=self.outc.bias.device)
+        self.colour_offset = offset
+        return super().load_state_dict(weights, *args, **kwargs)
 
     def load_weights_without_text(self, weights):
         """
@@ -114,6 +125,7 @@ class UNet(nn.Module):
         def read_text(layer, x):
             return x if text is None else getattr(self, layer)(x, text, text_mask)
 
+        timesteps = t
         t = t.unsqueeze(-1).type(torch.float)
         t = self.pos_encoding(t, self.time_dim)
 
@@ -141,4 +153,6 @@ class UNet(nn.Module):
         x = self.up3(x, x1, t)
         x = self.sa6(x)
         output = self.outc(x)
+        if self.colour_offset is not None:
+            output = output - self.colour_offset[timesteps][:, :, None, None]
         return output
