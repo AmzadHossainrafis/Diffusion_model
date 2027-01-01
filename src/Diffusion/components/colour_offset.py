@@ -2,7 +2,7 @@ import torch
 
 
 @torch.no_grad()
-def remove_colour_offset(model, alpha_hat, img_size=64, pairs=8):
+def remove_colour_offset(model, alpha_hat, img_size=64, pairs=8, batch_size=4):
     """
     Removes a constant error in the predicted noise that tints the generated images.
 
@@ -26,6 +26,8 @@ def remove_colour_offset(model, alpha_hat, img_size=64, pairs=8):
         img_size (int): The size of the images the model generates.
         pairs (int): The number of noise images to measure with. Each one is used twice,
             as x and -x, so that chance differences cancel out.
+        batch_size (int): The number of images per model call. All 16 at once would need
+            more than 4 GB of memory on a CPU.
 
     Returns:
         torch.Tensor: The offset of each colour channel that was removed (0 if unchanged).
@@ -37,11 +39,12 @@ def remove_colour_offset(model, alpha_hat, img_size=64, pairs=8):
     generator = torch.Generator().manual_seed(0)
     x = torch.randn((pairs, len(bias), img_size, img_size), generator=generator)
     x = torch.cat([x, -x]).to(bias.device)
-    t = torch.full((len(x),), last_step, device=bias.device, dtype=torch.long)
+    t = torch.full((batch_size,), last_step, device=bias.device, dtype=torch.long)
 
     was_training = model.training
     model.eval()
-    offset = (model(x, t) - x).mean((0, 2, 3))
+    predicted = torch.cat([model(part, t[: len(part)]) for part in x.split(batch_size)])
+    offset = (predicted - x).mean((0, 2, 3))
     model.train(was_training)
 
     if offset.abs().max() <= alpha_hat[last_step].sqrt():

@@ -6,7 +6,7 @@ A PyTorch implementation of [Denoising Diffusion Probabilistic Models](https://a
 
 The banner is real output: the flower model turning random noise (t=999) into a dandelion (t=0).
 
-[Results](#results) · [Quick start](#quick-start) · [Web app](#web-app) · [Train on your own images](#train-on-your-own-images) · [Text to image](#text-to-image) · [How it works](#how-it-works) · [Papers](#papers)
+[Quick start](#quick-start) · [Web app](#web-app) · [Train on your own images](#train-on-your-own-images) · [Text to image](#text-to-image) · [How it works](#how-it-works) · [Papers](#papers)
 
 ## Features
 
@@ -16,15 +16,6 @@ The banner is real output: the flower model turning random noise (t=999) into a 
 - **Modern training loop.** Mixed precision, `torch.compile`, learning rate warmup, averaged (EMA) weights, dropout and exact resume.
 - **Web app.** Generate images, describe the face you want, compare settings, and check that each model works.
 - **Runs without a GPU.** The web app falls back to the CPU, and a [Docker image](#docker) is ready to use.
-
-## Results
-
-| Model | Generated images |
-|---|---|
-| Realistic faces (FFHQ) | ![Generated realistic faces](static/result_ffhq.png) |
-| Anime faces | ![Generated anime faces](static/result_1.jpeg) |
-| Human faces | ![Generated human faces](static/result_6.jpg) |
-| Flowers | ![Generated flowers](static/result_10.jpg) |
 
 ## Quick start
 
@@ -273,7 +264,7 @@ Text training was only tested with faces. Other subjects use the same code, but 
 
 ### Example: the FFHQ face model
 
-The default settings are the ones used to train the realistic face model above on 70,000 photos from [FFHQ](https://github.com/NVlabs/ffhq-dataset) (non-commercial use only). To train it yourself, download a [64×64 copy](https://huggingface.co/datasets/Dmini/FFHQ-64x64) and start training:
+The default settings are the ones used to train this project's realistic face model on 70,000 photos from [FFHQ](https://github.com/NVlabs/ffhq-dataset) (non-commercial use only). To train it yourself, download a [64×64 copy](https://huggingface.co/datasets/Dmini/FFHQ-64x64) and start training:
 
 ```bash
 mkdir -p dataset/images
